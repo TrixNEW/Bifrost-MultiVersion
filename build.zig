@@ -14,7 +14,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "bifrost_plugin", .module = sdk }},
     });
 
-    const plugin = b.addLibrary(.{ .name = "MultiVersion", .linkage = .dynamic, .root_module = b.createModule(.{
+    const entry = b.createModule(.{
         .root_source_file = b.path("src/plugin.zig"),
         .target = target,
         .optimize = optimize,
@@ -22,13 +22,15 @@ pub fn build(b: *std.Build) void {
             .{ .name = "bifrost_plugin", .module = sdk },
             .{ .name = "multiversion", .module = core },
         },
-    }) });
-    plugin.root_module.addAnonymousImport("plugin.toml", .{ .root_source_file = b.path("plugin.toml") });
+    });
+    entry.addAnonymousImport("plugin.toml", .{ .root_source_file = b.path("plugin.toml") });
+    const plugin = b.addLibrary(.{ .name = "MultiVersion", .linkage = .dynamic, .root_module = entry });
     const file = b.fmt("MultiVersion{s}", .{target.result.dynamicLibSuffix()});
     b.getInstallStep().dependOn(&b.addInstallFileWithDir(plugin.getEmittedBin(), .{ .custom = "plugins" }, file).step);
 
     const options = b.addOptions();
     options.addOption(u32, "only", only);
+    options.addOption(usize, "fuzz_rounds", b.option(usize, "fuzz-rounds", "Changed copies of each fixture to try") orelse 16);
     options.addOption([]const u8, "fixtures", b.root.joinString(b.allocator, "fixtures") catch @panic("out of memory"));
 
     const unit = b.addTest(.{ .root_module = core, .filters = filters });
@@ -39,6 +41,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "bifrost_plugin", .module = sdk },
             .{ .name = "multiversion", .module = core },
+            .{ .name = "plugin", .module = entry },
             .{ .name = "options", .module = options.createModule() },
         },
     }), .filters = filters });

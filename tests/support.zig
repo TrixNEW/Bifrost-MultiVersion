@@ -57,3 +57,41 @@ pub const Sink = struct {
         return .ok;
     }
 };
+
+/// One input of a fixture file and what the reference made of it.
+pub const Record = struct {
+    id: u32,
+    seed: u32,
+    input: []const u8,
+    /// Null where the reference itself failed on the input
+    outputs: ?[]const []const u8,
+};
+
+/// Reads the records tools/oracle/fix wrote.
+pub const Fixture = struct {
+    data: []const u8,
+    pos: usize = 0,
+    outputs: [64][]const u8 = undefined,
+
+    fn word(self: *Fixture) u32 {
+        defer self.pos += 4;
+        return std.mem.readInt(u32, self.data[self.pos..][0..4], .little);
+    }
+
+    fn blob(self: *Fixture) []const u8 {
+        const len = self.word();
+        defer self.pos += len;
+        return self.data[self.pos..][0..len];
+    }
+
+    pub fn next(self: *Fixture) ?Record {
+        if (self.pos >= self.data.len) return null;
+        var record: Record = .{ .id = self.word(), .seed = self.word(), .input = self.blob(), .outputs = null };
+        const count = self.word();
+        if (count == std.math.maxInt(u32)) return record;
+        for (self.outputs[0..count]) |*out| out.* = self.blob();
+        record.outputs = self.outputs[0..count];
+        return record;
+    }
+};
+

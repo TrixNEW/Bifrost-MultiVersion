@@ -6,40 +6,7 @@ const options = @import("options");
 const support = @import("support.zig");
 const v419 = mv.v419;
 
-const Record = struct {
-    id: u32,
-    seed: u32,
-    input: []const u8,
-    /// Null where the reference itself failed on the input
-    outputs: ?[]const []const u8,
-};
-
-const Fixture = struct {
-    data: []const u8,
-    pos: usize = 0,
-    outputs: [64][]const u8 = undefined,
-
-    fn word(self: *Fixture) u32 {
-        defer self.pos += 4;
-        return std.mem.readInt(u32, self.data[self.pos..][0..4], .little);
-    }
-
-    fn blob(self: *Fixture) []const u8 {
-        const len = self.word();
-        defer self.pos += len;
-        return self.data[self.pos..][0..len];
-    }
-
-    fn next(self: *Fixture) ?Record {
-        if (self.pos >= self.data.len) return null;
-        var record: Record = .{ .id = self.word(), .seed = self.word(), .input = self.blob(), .outputs = null };
-        const count = self.word();
-        if (count == std.math.maxInt(u32)) return record;
-        for (self.outputs[0..count]) |*out| out.* = self.blob();
-        record.outputs = self.outputs[0..count];
-        return record;
-    }
-};
+const Fixture = support.Fixture;
 
 const Tally = struct { pass: u32 = 0, fail: u32 = 0, skipped: u32 = 0 };
 

@@ -52,7 +52,7 @@ pub const Stats = struct {
     sessions_closed: u64 = 0,
 
     pub fn add(self: *Stats, other: Stats) void {
-        inline for (std.meta.fields(Stats)) |field| @field(self, field.name) += @field(other, field.name);
+        inline for (@typeInfo(Stats).@"struct".field_names) |name| @field(self, name) += @field(other, name);
     }
 };
 
