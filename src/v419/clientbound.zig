@@ -849,3 +849,102 @@ pub fn updateAbilities(_: *Ctx, p: Pipe) Error!void {
     // switch off
     try abilities.write(p.w, 0x20);
 }
+
+/// A map's picture and markers. 1.16.100 says up front, in one set of flags,
+/// which parts follow; the native packet marks each part where it stands.
+pub fn mapItemData(_: *Ctx, p: Pipe) Error!void {
+    const r = p.r;
+    const w = p.w;
+    _ = try p.vi64();
+    const dimension = try r.byte();
+    const locked = try r.byte();
+    for (0..3) |_| _ = try r.vi32();
+
+    const texture = 2;
+    const decoration = 4;
+    const initialisation = 8;
+    var flags: u32 = 0;
+    const included = if (try r.boolean()) r.* else null;
+    if (included != null) {
+        flags |= initialisation;
+        for (0..try r.count(1)) |_| _ = try r.vi64();
+    }
+    const scale: u8 = if (try r.boolean()) try r.byte() else 0;
+    const tracked = if (try r.boolean()) r.* else null;
+    if (tracked != null) {
+        flags |= decoration;
+        for (0..try r.count(6)) |_| {
+            try r.skip(4);
+            if (try r.boolean()) _ = try r.vi64();
+            if (try r.boolean()) for (0..3) |_| {
+                _ = try r.vi32();
+            };
+        }
+    }
+    const decorations = if (try r.boolean()) r.* else null;
+    if (decorations != null) {
+        for (0..try r.count(9)) |_| {
+            try r.skip(4);
+            _ = try r.str();
+            try r.skip(4);
+        }
+    }
+    var box: [4]i32 = @splat(0);
+    for (&box) |*side| {
+        if (try r.boolean()) side.* = try r.vi32();
+    }
+    const pixels = if (try r.boolean()) try r.count(4) else null;
+    if (pixels != null) flags |= texture;
+
+    try w.vu32(flags);
+    try w.byte(dimension);
+    try w.byte(locked);
+    if (included) |at| {
+        var list = at;
+        const count = try list.count(1);
+        try w.vu32(count);
+        for (0..count) |_| try w.vi64(try list.vi64());
+    }
+    if (flags != 0) try w.byte(scale);
+    if (tracked) |at| {
+        var list = at;
+        var count = try list.count(6);
+        try w.vu32(count);
+        for (0..count) |_| {
+            const kind = try list.int(i32);
+            try w.int(i32, kind);
+            const entity = if (try list.boolean()) try list.vi64() else 0;
+            var block: [3]i32 = @splat(0);
+            if (try list.boolean()) for (&block) |*axis| {
+                axis.* = try list.vi32();
+            };
+            switch (kind) {
+                0 => try w.vi64(entity),
+                1 => for (block) |axis| try w.vi32(axis),
+                else => return error.Malformed,
+            }
+        }
+        count = 0;
+        if (decorations) |start| {
+            list = start;
+            count = try list.count(9);
+        }
+        try w.vu32(count);
+        for (0..count) |_| {
+            try w.raw(try list.take(4));
+            try w.str(try list.str());
+            try packedColour(w, (try list.take(4))[0..4]);
+        }
+    }
+    if (pixels) |count| {
+        for (box) |side| try w.vi32(side);
+        try w.vu32(count);
+        for (0..count) |_| try packedColour(w, (try r.take(4))[0..4]);
+    }
+}
+
+/// A colour the native packet sends as blue, green, red, alpha, as the one
+/// number 1.16.100 packs it into.
+fn packedColour(w: *wire.Writer, bgra: *const [4]u8) Error!void {
+    try w.vu32(@as(u32, bgra[2]) | @as(u32, bgra[1]) << 8 | @as(u32, bgra[0]) << 16 | @as(u32, bgra[3]) << 24);
+}

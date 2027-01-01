@@ -182,17 +182,59 @@ pub const items = struct {
         return null;
     }
 
+    /// Where each native item name starts, and the span of IDs the names use.
+    const name_index = blk: {
+        @setEvalBranchQuota(200_000);
+        var offsets: [layout.name_count]u32 = undefined;
+        var lowest: i16 = std.math.maxInt(i16);
+        var highest: i16 = std.math.minInt(i16);
+        var at: u32 = 0;
+        for (&offsets) |*offset| {
+            offset.* = at;
+            const id = std.mem.readInt(i16, layout.names[at..][0..2], .little);
+            lowest = @min(lowest, id);
+            highest = @max(highest, id);
+            at += 3 + @as(u32, layout.names[at + 2]);
+        }
+        break :blk .{ .offsets = offsets, .lowest = lowest, .highest = highest };
+    };
+
+    /// Which stock IDs are in use, as a bit each, counted from the lowest.
+    const used = blk: {
+        @setEvalBranchQuota(200_000);
+        var bits: [(@as(usize, @intCast(@as(i32, name_index.highest) - name_index.lowest)) >> 3) + 1]u8 = @splat(0);
+        for (name_index.offsets) |at| {
+            const bit: usize = @intCast(@as(i32, std.mem.readInt(i16, layout.names[at..][0..2], .little)) - name_index.lowest);
+            bits[bit >> 3] |= 1 << (bit & 7);
+        }
+        break :blk bits;
+    };
+
+    fn nameAt(i: usize) []const u8 {
+        const at = name_index.offsets[i];
+        return layout.names[at + 3 ..][0..layout.names[at + 2]];
+    }
+
     /// The stock runtime ID of a native item name.
     pub fn nativeId(name: []const u8) ?i16 {
-        var r = layout.names;
-        // Names are sorted, but their records vary in length: scan.
-        for (0..layout.name_count) |_| {
-            const id = std.mem.readInt(i16, r[0..2], .little);
-            const len = r[2];
-            if (std.mem.eql(u8, r[3..][0..len], name)) return id;
-            r = r[3 + len ..];
+        var lo: usize = 0;
+        var hi: usize = name_index.offsets.len;
+        while (lo < hi) {
+            const mid = (lo + hi) / 2;
+            switch (std.mem.order(u8, nameAt(mid), name)) {
+                .eq => return std.mem.readInt(i16, layout.names[name_index.offsets[mid]..][0..2], .little),
+                .lt => lo = mid + 1,
+                .gt => hi = mid,
+            }
         }
         return null;
+    }
+
+    /// Whether a stock native item has this runtime ID.
+    pub fn nativeUsed(id: i32) bool {
+        if (id < name_index.lowest or id > name_index.highest) return false;
+        const bit: usize = @intCast(id - name_index.lowest);
+        return used[bit >> 3] & (@as(u8, 1) << @intCast(bit & 7)) != 0;
     }
 };
 
@@ -206,6 +248,9 @@ test "the tables agree with each other" {
     try std.testing.expectEqual(blocks.native_air, blocks.byHash(blocks.hash(blocks.native_air)).?);
     try std.testing.expectEqual(@as(u32, 17), blocks.byHash(blocks.hash(17)).?);
     try std.testing.expect(blocks.byHash(1) == null);
+    for (1..items.name_index.offsets.len) |i| try std.testing.expect(std.mem.order(u8, items.nameAt(i - 1), items.nameAt(i)) == .lt);
+    try std.testing.expect(items.nativeUsed(items.native_shield) and !items.nativeUsed(30_000));
+    try std.testing.expect(items.nativeId("minecraft:no_such_item") == null);
     // Names are in ascending hash order, which is what orders runtime IDs
     var previous: u64 = 0;
     for (0..blocks.name_count) |index| {

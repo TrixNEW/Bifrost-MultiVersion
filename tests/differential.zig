@@ -92,6 +92,10 @@ fn run(comptime direction: mv.translate.Direction, comptime file: []const u8) !v
         if (!ok and result == .handled and sink.packets.items.len == 1 and expected.len == 1) {
             ok = if (direction == .clientbound and record.id == 11)
                 startGameMatches(expected[0], sink.bytes(0))
+            else if (direction == .clientbound and record.id == 162)
+                // No component items are passed on, where the reference
+                // passes on every one the backend has
+                std.mem.eql(u8, sink.bytes(0), &.{ 0xa2, 0x01, 0x00 })
             else
                 meantToDiffer(direction, record.id, expected[0], sink.bytes(0));
         }

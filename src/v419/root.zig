@@ -25,6 +25,9 @@ pub const Session = struct {
     blocks: BlockSpace = .sequential,
     /// How many blocks of its own the backend registered
     custom_blocks: u32 = 0,
+    /// Whether the backend numbers items as the tables do. Where it does not,
+    /// no item can be told from another, and none is shown or accepted.
+    items_stock: bool = true,
     /// Whether the backend wants block breaking reported inside the input
     /// packet, as native clients do, rather than as actions of their own
     input_carries_breaking: bool = false,
@@ -53,11 +56,13 @@ pub const Session = struct {
     }
 
     pub fn itemToOld(self: *const Session, id: i32, meta: u32, block: i32) ?tables.items.Old {
+        if (!self.items_stock) return null;
         if (block > 0) return tables.items.blockToOld(self.blocks.toStock(@intCast(block)) orelse return null);
         return tables.items.toOld(id, meta);
     }
 
     pub fn itemToNative(self: *const Session, id: i32, meta: u32) ?tables.items.Native {
+        if (!self.items_stock) return null;
         var native = tables.items.toNative(id, meta) orelse return null;
         if (native.block != 0) native.block = self.blocks.fromStock(native.block);
         return native;

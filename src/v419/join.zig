@@ -104,3 +104,25 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     c.session.custom_blocks = custom_blocks;
     try c.send(&w);
 }
+
+/// The backend's list of items. 1.16.100 has its own, fixed list, so this is
+/// only checked against the one the tables were made from: an item of the
+/// backend's own is fine as long as it does not take a stock item's number.
+/// The client is told of no items with components, as it knows none of these.
+pub fn itemRegistry(c: *Ctx, p: Pipe) Error!void {
+    const r = p.r;
+    var stock = true;
+    for (0..try r.count(6)) |_| {
+        const name = try r.str();
+        const id = try r.int(i16);
+        try r.skip(1);
+        _ = try r.vi32();
+        try r.skipNbt();
+        if (tables.items.nativeId(name)) |expected| {
+            if (expected != id) stock = false;
+        } else if (tables.items.nativeUsed(id)) stock = false;
+    }
+    c.session.items_stock = stock;
+    if (!stock) c.stats.registry_mismatches += 1;
+    try p.w.vu32(0);
+}
