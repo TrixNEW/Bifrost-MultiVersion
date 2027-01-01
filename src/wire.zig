@@ -6,6 +6,8 @@ pub const Error = error{
     Malformed,
     /// The output did not fit the memory reserved for it
     NoSpace,
+    /// The input is sound but uses something the other protocol cannot carry
+    Unsupported,
 };
 
 /// Low ten bits of a packet header are the ID, the rest name sub-clients.
@@ -132,7 +134,8 @@ pub const Reader = struct {
         return self.since(start);
     }
 
-    fn skipNbtPayload(self: *Reader, tag: u8, depth: u32) Error!void {
+    /// Skips the value of one NBT tag in the network encoding.
+    pub fn skipNbtPayload(self: *Reader, tag: u8, depth: u32) Error!void {
         if (depth > max_nbt_depth) return error.Malformed;
         switch (tag) {
             1 => try self.skip(1),

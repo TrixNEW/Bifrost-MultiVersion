@@ -71,6 +71,77 @@ fn payload(r: *Reader, w: *Writer, comptime from: Form, tag: u8, depth: u32) Err
     }
 }
 
+/// Whether a block entity's field holds items. 1.16.100 reads item data in
+/// its own older form, and a client has no use for what a container holds.
+fn holdsItems(field: []const u8) bool {
+    const eql = std.mem.eql;
+    if (eql(u8, field, "Items") or eql(u8, field, "item") or eql(u8, field, "RecordItem") or eql(u8, field, "book") or eql(u8, field, "hasBook")) return true;
+    return std.mem.startsWith(u8, field, "Item") and field.len <= 5;
+}
+
+/// Copies one block entity in the network encoding for a 1.16.100 client:
+/// without the items it holds, and with a sign's text where that client looks
+/// for it.
+pub fn blockEntity(r: *Reader, w: *Writer) Error!void {
+    if (try r.byte() != 10) return error.Malformed;
+    try w.byte(10);
+    try w.str(try r.str());
+    var front_text: ?[]const u8 = null;
+    var has_text = false;
+    while (true) {
+        const start = r.pos;
+        const tag = try r.byte();
+        if (tag == 0) break;
+        const field = try r.str();
+        const value = r.pos;
+        try r.skipNbtPayload(tag, 1);
+        if (tag == 10 and std.mem.eql(u8, field, "FrontText")) {
+            front_text = r.data[value..r.pos];
+            continue;
+        }
+        if (tag == 10 and std.mem.eql(u8, field, "BackText")) continue;
+        if (holdsItems(field)) continue;
+        if (tag == 8 and std.mem.eql(u8, field, "Text")) has_text = true;
+        try w.raw(r.since(start));
+    }
+    // Signs gained a second side, and their text moved into one compound per side
+    if (front_text) |side| if (!has_text) {
+        var at: Reader = .init(side);
+        while (true) {
+            const tag = try at.byte();
+            if (tag == 0) break;
+            const field = try at.str();
+            if (tag == 8 and std.mem.eql(u8, field, "Text")) {
+                try w.byte(8);
+                try w.str("Text");
+                try w.str(try at.str());
+                break;
+            }
+            try at.skipNbtPayload(tag, 2);
+        }
+    };
+    try w.byte(0);
+}
+
+test "a block entity loses its items and a sign keeps its text" {
+    // {"": {"id": "Sign", "Items": [], "FrontText": {"Lit": 1b, "Text": "hi"}, "x": 3i}}
+    const in = [_]u8{ 10, 0 } ++
+        [_]u8{ 8, 2, 'i', 'd', 4, 'S', 'i', 'g', 'n' } ++
+        [_]u8{ 9, 5, 'I', 't', 'e', 'm', 's', 0, 0 } ++
+        [_]u8{ 10, 9 } ++ "FrontText".* ++ [_]u8{ 1, 3, 'L', 'i', 't', 1 } ++ [_]u8{ 8, 4, 'T', 'e', 'x', 't', 2, 'h', 'i', 0 } ++
+        [_]u8{ 3, 1, 'x', 6 } ++ [_]u8{0};
+    const want = [_]u8{ 10, 0 } ++
+        [_]u8{ 8, 2, 'i', 'd', 4, 'S', 'i', 'g', 'n' } ++
+        [_]u8{ 3, 1, 'x', 6 } ++
+        [_]u8{ 8, 4, 'T', 'e', 'x', 't', 2, 'h', 'i' } ++ [_]u8{0};
+    var r: Reader = .init(&in);
+    var buf: [64]u8 = undefined;
+    var w: Writer = .init(&buf);
+    try blockEntity(&r, &w);
+    try std.testing.expect(r.done());
+    try std.testing.expectEqualSlices(u8, &want, w.written());
+}
+
 test "a compound survives both directions" {
     // {"": {"a": 5i, "s": "hi", "l": [1b, 2b], "n": {"x": -3L}}}
     const le = [_]u8{ 10, 0, 0 } ++

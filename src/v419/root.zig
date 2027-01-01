@@ -13,6 +13,9 @@ pub const flags: abi.ProtocolFlags = .{ .login_first = true, .legacy_chain = tru
 /// What every session of this version shares. Read-only once the plugin is up.
 pub const Shared = struct {
     policy: translate.Policy = .drop,
+    /// Whether block entities reach the client as the backend sent them,
+    /// rather than without the items they hold
+    raw_block_entities: bool = false,
 };
 
 /// What one client's connection has said so far.
