@@ -20,10 +20,39 @@ pub fn disconnect(_: *Ctx, p: Pipe) Error!void {
     _ = try p.str();
 }
 
-pub fn actorEvent(_: *Ctx, p: Pipe) Error!void {
+pub fn actorEvent(c: *Ctx, p: Pipe) Error!void {
     _ = try p.vu64();
-    _ = try p.byte();
-    _ = try p.vi32();
+    const event = try p.byte();
+    const data = try p.r.vi32();
+    // Eating names the item eaten
+    if (event == 57) {
+        const bits: u32 = @bitCast(data);
+        const id: i16 = @bitCast(@as(u16, @truncate(bits >> 16)));
+        if (c.session.itemToOld(id, bits & 0xffff, 0)) |mapped| {
+            try p.w.vi32(@bitCast(@as(u32, @as(u16, @bitCast(@as(i16, @truncate(mapped.id))))) << 16 | (bits & 0xffff)));
+            return;
+        }
+    }
+    try p.w.vi32(data);
+}
+
+/// The extra value of a level sound on the other side, or null when the sound
+/// cannot be told there. Some sounds carry a block, and notes an instrument
+/// whose numbers changed.
+pub fn soundData(s: *const root.Session, name: []const u8, extra: i32, direction: root.Direction) ?i32 {
+    const eql = std.mem.eql;
+    if (eql(u8, name, "note")) return switch (extra >> 8) {
+        5, 7 => extra + (1 << 8),
+        6, 8 => extra - (1 << 8),
+        else => extra,
+    };
+    const block_sounds = [_][]const u8{ "door.open", "door.close", "trapdoor.open", "trapdoor.close", "fence_gate.open", "fence_gate.close", "place", "hit", "item.use.on" };
+    const carries_block = for (block_sounds) |sound| {
+        if (eql(u8, name, sound)) break true;
+    } else false;
+    if (!carries_block or extra < 0) return extra;
+    if (direction == .clientbound) return s.blockToOld(@intCast(extra));
+    return @bitCast(s.blockToNative(@intCast(extra)) orelse return null);
 }
 
 pub fn mobEffect(_: *Ctx, p: Pipe) Error!void {
@@ -217,12 +246,44 @@ pub fn resourcePacksInfo(_: *Ctx, p: Pipe) Error!void {
     }
 }
 
+/// Vanilla packs of later versions, which a 1.16.100 client cannot have.
+const newer_vanilla_packs = [_][]const u8{
+    "d34cfa4b-2ad1-453d-a0db-668b429a3ea0", "b41c2785-c512-4a49-af56-3a87afd47c57", "a4df0cb3-17be-4163-88d7-fcf7002b935d",
+    "d19adffe-a2e1-4b02-8436-ca4583368c89", "85d5603d-2824-4b21-8044-34f441f4fce1", "e977cd13-0a11-4618-96fb-03dfe9c43608",
+    "0674721c-a0aa-41a1-9ba8-1ed33ea3e7ed",
+};
+
+fn newerVanillaPack(uuid: []const u8) bool {
+    for (newer_vanilla_packs) |pack| {
+        if (std.mem.eql(u8, pack, uuid)) return true;
+    }
+    return false;
+}
+
 pub fn resourcePackStack(_: *Ctx, p: Pipe) Error!void {
     _ = try p.byte();
     try p.w.vu32(0);
-    const body = p.r.rest();
-    if (body.len == 0) return error.Malformed;
-    try p.w.raw(body[0 .. body.len - 1]);
+    const count = try p.r.count(3);
+    const packs = p.r.pos;
+    var kept: u32 = 0;
+    for (0..count) |_| {
+        if (!newerVanillaPack(try p.r.str())) kept += 1;
+        _ = try p.r.str();
+        _ = try p.r.str();
+    }
+    try p.w.vu32(kept);
+    var again: Reader = .init(p.r.since(packs));
+    for (0..count) |_| {
+        const start = again.pos;
+        const keep = !newerVanillaPack(try again.str());
+        _ = try again.str();
+        _ = try again.str();
+        if (keep) try p.w.raw(again.since(start));
+    }
+    // The base game version and the experiments are those of the client's own game
+    try p.w.str(root.minecraft_version);
+    try p.w.int(u32, 0);
+    try p.w.boolean(false);
 }
 
 pub fn text(_: *Ctx, p: Pipe) Error!void {
@@ -307,7 +368,7 @@ pub fn bossEvent(_: *Ctx, p: Pipe) Error!void {
     }
 }
 
-const command_origins = [_][]const u8{
+pub const command_origins = [_][]const u8{
     "player",    "commandblock", "minecartcommandblock", "devconsole",  "test",        "automationplayer",         "clientautomation", "dedicatedserver",
     "entity",    "virtual",      "gameargument",         "entityserver", "precompiled", "gamedirectorentityserver", "scripting",        "executecontext",
 };

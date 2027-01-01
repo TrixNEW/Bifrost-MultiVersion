@@ -77,6 +77,9 @@ pub fn Rules(comptime Session: type) type {
             direction: Direction,
             /// The header of the packet being translated
             head: u32,
+            /// Set by a rewrite that finds its packet has nothing to say to the
+            /// other side, so that nothing is sent
+            skip: bool = false,
 
             /// Starts a packet with `id` and the sub-client bits of the input.
             pub fn begin(self: *const Ctx, id: u32, capacity: usize) Error!wire.Writer {
@@ -143,6 +146,10 @@ pub fn Rules(comptime Session: type) type {
                 .rewrite => |rewrite| {
                     var w = ctx.begin(rewrite.id orelse head & wire.id_mask, bytes.len + rewrite.slack) catch return bad(stats, direction, policy);
                     rewrite.body(&ctx, .{ .r = &r, .w = &w }) catch return bad(stats, direction, policy);
+                    if (ctx.skip) {
+                        stats.dropped += 1;
+                        return .handled;
+                    }
                     ctx.send(&w) catch return bad(stats, direction, policy);
                 },
                 .custom => |run| run(&ctx, &r) catch return bad(stats, direction, policy),

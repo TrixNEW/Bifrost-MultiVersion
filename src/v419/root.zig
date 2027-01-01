@@ -20,6 +20,16 @@ pub const Session = struct {
     shared: *const Shared,
     /// How the backend numbers block states
     blocks: BlockSpace = .sequential,
+    /// Whether the backend wants block breaking reported inside the input
+    /// packet, as native clients do, rather than as actions of their own
+    input_carries_breaking: bool = false,
+    /// What the client did since its last input packet that a native client
+    /// reports inside that packet
+    pending: Pending = .{},
+    /// The container the backend last opened, which a native client names
+    /// again when it closes it
+    window: u8 = 0,
+    window_kind: u8 = 0,
 
     pub fn init(shared: *const Shared) Session {
         return .{ .shared = shared };
@@ -49,6 +59,18 @@ pub const Session = struct {
     }
 };
 
+/// Actions waiting for the client's next input packet.
+pub const Pending = struct {
+    /// Input flags, by their native numbers
+    flags: u64 = 0,
+    breaking: [max_breaking]Breaking = undefined,
+    breaking_len: u8 = 0,
+
+    /// More than a client produces between two inputs, which come every tick
+    pub const max_breaking = 8;
+    pub const Breaking = struct { action: i32, x: i32, y: i32, z: i32, face: i32 };
+};
+
 /// How a backend's block runtime IDs relate to the stock ones the tables use.
 pub const BlockSpace = union(enum) {
     /// Stock states in their usual order
@@ -73,6 +95,7 @@ pub const BlockSpace = union(enum) {
 
 
 
+pub const Direction = translate.Direction;
 pub const R = translate.Rules(Session);
 pub const rules = @import("rules.zig");
 
