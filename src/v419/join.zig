@@ -107,7 +107,7 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     try r.skipNbt();
     try r.skip(8 + 16 + 1);
     blocks.hashed = try r.boolean();
-    if (!certain and !blocks.hashed) c.stats.registry_mismatches += 1;
+    if (!certain and !blocks.hashed) c.stats.bump(.registry_mismatches);
     try c.send(&w);
 }
 
@@ -129,6 +129,6 @@ pub fn itemRegistry(c: *Ctx, p: Pipe) Error!void {
         } else if (tables.items.nativeUsed(id)) stock = false;
     }
     c.session.items_stock = stock;
-    if (!stock) c.stats.registry_mismatches += 1;
+    if (!stock) c.stats.bump(.registry_mismatches);
     try p.w.vu32(0);
 }

@@ -213,7 +213,7 @@ pub fn addPlayer(c: *Ctx, r: *Reader) Error!void {
     try w.vu64(runtime);
     try w.str(chat);
     try w.raw(placed);
-    if (!try item.down(c.session, &held, &w, .stack)) c.stats.fallbacks += 1;
+    if (!try item.down(c.session, &held, &w, .stack)) c.stats.bump(.fallbacks);
     try down(c.session, &metadata, &w, .keep);
     try abilities.write(&w, 0);
     try links(r, &w);

@@ -52,8 +52,17 @@ pub const Stats = struct {
     sessions_opened: u64 = 0,
     sessions_closed: u64 = 0,
 
-    pub fn add(self: *Stats, other: Stats) void {
-        inline for (@typeInfo(Stats).@"struct".field_names) |name| @field(self, name) += @field(other, name);
+    /// Only the owning worker increments a counter. Commands on any worker
+    /// can read it concurrently without a read-modify-write on the hot path.
+    pub fn bump(self: *Stats, comptime field: std.meta.FieldEnum(Stats)) void {
+        const counter = &@field(self, @tagName(field));
+        @atomicStore(u64, counter, @atomicLoad(u64, counter, .monotonic) +% 1, .monotonic);
+    }
+
+    pub fn addSnapshot(self: *Stats, other: *const Stats) void {
+        inline for (@typeInfo(Stats).@"struct".field_names) |name| {
+            @field(self, name) +%= @atomicLoad(u64, &@field(other, name), .monotonic);
+        }
     }
 };
 
@@ -139,24 +148,24 @@ pub fn Rules(comptime Session: type) type {
             var r: wire.Reader = .init(bytes);
             const head = r.header() catch return bad(stats, direction, policy);
             const rule = rules[head & wire.id_mask] orelse {
-                stats.unknown += 1;
+                stats.bump(.unknown);
                 return .handled;
             };
             var ctx: Ctx = .{ .session = session, .out = .{ .sink = sink }, .stats = stats, .direction = direction, .head = head };
             switch (rule.action) {
                 .pass => {
-                    stats.passed += 1;
+                    stats.bump(.passed);
                     return .pass;
                 },
                 .drop => {
-                    stats.dropped += 1;
+                    stats.bump(.dropped);
                     return .handled;
                 },
                 .rewrite => |rewrite| {
                     var w = ctx.begin(rewrite.id orelse head & wire.id_mask, @max(bytes.len, @min(bytes.len + bytes.len / 2 + rewrite.slack, max_packet))) catch return bad(stats, direction, policy);
                     rewrite.body(&ctx, .{ .r = &r, .w = &w }) catch return bad(stats, direction, policy);
                     if (ctx.skip) {
-                        stats.dropped += 1;
+                        stats.bump(.dropped);
                         return .handled;
                     }
                     ctx.send(&w) catch return bad(stats, direction, policy);
@@ -164,21 +173,21 @@ pub fn Rules(comptime Session: type) type {
                 .custom => |run| {
                     run(&ctx, &r) catch return bad(stats, direction, policy);
                     if (ctx.skip) {
-                        stats.dropped += 1;
+                        stats.bump(.dropped);
                         return .handled;
                     }
                 },
             }
-            stats.translated += 1;
+            stats.bump(.translated);
             return .handled;
         }
 
         fn bad(stats: *Stats, direction: Direction, policy: Policy) Result {
             if (direction == .serverbound) {
-                stats.malformed += 1;
+                stats.bump(.malformed);
                 return .fail;
             }
-            stats.untranslatable += 1;
+            stats.bump(.untranslatable);
             return if (policy == .disconnect) .fail else .handled;
         }
 

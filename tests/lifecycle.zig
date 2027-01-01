@@ -166,6 +166,12 @@ test "the plugin loads, serves sessions on every worker and unloads" {
     const report = fake.message[0..fake.message_len];
     try std.testing.expect(std.mem.startsWith(u8, report, "MultiVersion: 0 sessions open, 6 opened, 6 closed."));
     loaded.shutdown.?(loaded.state);
+
+    fake.adapter = null;
+    try std.testing.expectEqual(abi.Status.ok, bifrost.entry(plugin)(&host, &loaded));
+    defer loaded.shutdown.?(loaded.state);
+    fake.command.?(null, &.{ .worker = 1, .player = .{ .id = 1 }, .name = .of("multiversion"), .args = .{} });
+    try std.testing.expect(std.mem.startsWith(u8, fake.message[0..fake.message_len], "MultiVersion: 0 sessions open, 0 opened, 0 closed."));
 }
 
 test "the sample settings file holds the defaults" {

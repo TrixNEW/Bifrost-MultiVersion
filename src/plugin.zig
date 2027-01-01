@@ -22,7 +22,7 @@ const io = std.Io.Threaded.global_single_threaded.io();
 /// writes them.
 const Worker = struct {
     stats: Stats align(std.atomic.cache_line) = .{},
-    logged: u32 = 0,
+    logged: u64 = 0,
 };
 
 var host: bifrost.Host = undefined;
@@ -30,6 +30,7 @@ var config: mv.config.Config = .{};
 var shared: v419.Shared = .{};
 var workers: []Worker = &.{};
 var open_sessions: std.atomic.Value(u32) = .init(0);
+var closed_sessions: std.atomic.Value(u64) = .init(0);
 
 pub fn init(api: bifrost.Host) !void {
     host = api;
@@ -44,6 +45,7 @@ pub fn init(api: bifrost.Host) !void {
     };
     workers = try allocator.alloc(Worker, @max(host.workerCount(), 1));
     @memset(workers, .{});
+    closed_sessions.store(0, .monotonic);
     errdefer deinit();
 
     if (config.protocols.v419) {
@@ -68,7 +70,10 @@ pub fn deinit() void {
 
 fn loadConfig() !void {
     const text = std.Io.Dir.cwd().readFileAlloc(io, mv.config.path, allocator, .limited(1 << 16)) catch |err| switch (err) {
-        error.FileNotFound => return,
+        error.FileNotFound => {
+            config = .{};
+            return;
+        },
         else => {
             host.log(.err, "could not read {s}: {t}", .{ mv.config.path, err });
             return error.Failed;
@@ -99,7 +104,7 @@ fn open(_: ?*anyopaque, session: *const abi.ProtocolSession, state: *?*anyopaque
     };
     created.* = .init(&shared);
     state.* = created;
-    worker(session.worker).stats.sessions_opened += 1;
+    worker(session.worker).stats.bump(.sessions_opened);
     return .ok;
 }
 
@@ -112,20 +117,18 @@ fn close(_: ?*anyopaque, state: ?*anyopaque) callconv(.c) void {
     _ = closed_sessions.fetchAdd(1, .monotonic);
 }
 
-var closed_sessions: std.atomic.Value(u64) = .init(0);
-
 fn translate(_: ?*anyopaque, call: *const abi.Translation) callconv(.c) abi.TranslateResult {
     const session: *v419.Session = @ptrCast(@alignCast(call.state orelse return .fail));
     const mine = worker(call.worker);
-    const failures = mine.stats.malformed + mine.stats.untranslatable;
+    const failures = mine.stats.malformed +% mine.stats.untranslatable;
     const result = switch (call.direction) {
         .from_player => v419.fromPlayer(session, &mine.stats, call.bytes.slice(), call.sink),
         .from_backend => v419.fromBackend(session, &mine.stats, call.bytes.slice(), call.sink),
         else => return .fail,
     };
-    if (config.log_failures and mine.stats.malformed + mine.stats.untranslatable != failures) {
+    if (config.log_failures and mine.stats.malformed +% mine.stats.untranslatable != failures) {
         // The packet's number and direction only: its contents are the player's
-        mine.logged += 1;
+        mine.logged +%= 1;
         if (mine.logged <= 16 or mine.logged % 1024 == 0) host.log(.warn, "could not translate packet {d} {s} a {s} client ({d} on this worker so far)", .{
             call.id,
             if (call.direction == .from_player) "from" else "for",
@@ -156,9 +159,7 @@ fn fillClientData(player: bifrost.Player) !void {
 
 fn totals() Stats {
     var sum: Stats = .{};
-    // Read while the workers count: close to exact, never torn on the 64-bit
-    // machines this runs on
-    for (workers) |*each| sum.add(each.stats);
+    for (workers) |*each| sum.addSnapshot(&each.stats);
     sum.sessions_closed = closed_sessions.load(.monotonic);
     return sum;
 }

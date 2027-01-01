@@ -697,7 +697,7 @@ pub fn updateSubChunkBlocks(c: *Ctx, r: *Reader) Error!void {
 
 /// An item 1.16.100 does not have is shown as an empty slot.
 fn shownItem(c: *Ctx, p: Pipe, comptime native: item.Native, comptime old: item.Old) Error!void {
-    if (!try item.convertDown(c.session, p.r, p.w, native, old)) c.stats.fallbacks += 1;
+    if (!try item.convertDown(c.session, p.r, p.w, native, old)) c.stats.bump(.fallbacks);
 }
 
 pub fn mobEquipment(c: *Ctx, p: Pipe) Error!void {
