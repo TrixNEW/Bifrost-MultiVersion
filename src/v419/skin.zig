@@ -200,9 +200,126 @@ fn tintName(w: *Writer, native: []const u8) Error!void {
     for (tint_names) |pair| {
         if (std.mem.eql(u8, native, pair[0])) return w.str(pair[1]);
     }
-    if (std.mem.eql(u8, native, "unsupported")) return w.str(native);
+    if (native.len == 0 or std.mem.eql(u8, native, "unsupported")) return w.str(native);
     const prefix = "persona_";
     try w.vu32(@intCast(prefix.len + native.len));
     try w.raw(prefix);
     try w.raw(native);
+}
+
+fn nibble(c: u8) Error!u8 {
+    return switch (c) {
+        '0'...'9' => c - '0',
+        'a'...'f' => c - 'a' + 10,
+        'A'...'F' => c - 'A' + 10,
+        else => error.Malformed,
+    };
+}
+
+/// A UUID in the text forms 1.16.100 may send, as the native 16 bytes.
+fn uuidBytes(w: *Writer, text: []const u8) Error!void {
+    var digits = text;
+    if (digits.len == 45 and std.ascii.eqlIgnoreCase(digits[0..9], "urn:uuid:")) digits = digits[9..];
+    if (digits.len == 38 and digits[0] == '{' and digits[37] == '}') digits = digits[1..37];
+    const dashed = digits.len == 36;
+    if (!dashed and digits.len != 32) return error.Malformed;
+    var value: [16]u8 = undefined;
+    var at: usize = 0;
+    for (&value, 0..) |*byte, i| {
+        if (dashed and (i == 4 or i == 6 or i == 8 or i == 10)) {
+            if (digits[at] != '-') return error.Malformed;
+            at += 1;
+        }
+        byte.* = try nibble(digits[at]) << 4 | try nibble(digits[at + 1]);
+        at += 2;
+    }
+    const out = try w.room(16);
+    for (0..16) |i| out[i] = if (i < 8) value[7 - i] else value[23 - i];
+}
+
+/// A colour 1.16.100 writes as "#rrggbb" or "#aarrggbb", as the native four
+/// bytes. No colour at all is transparent black.
+fn colourBytes(w: *Writer, text: []const u8) Error!void {
+    const hex = if (text.len > 0 and text[0] == '#') text[1..] else text;
+    var argb: [4]u8 = .{ 0xff, 0, 0, 0 };
+    if (hex.len == 0 or (hex.len == 1 and hex[0] == '0')) {
+        argb[0] = 0;
+    } else if (hex.len == 6 or hex.len == 8) {
+        const skip = 4 - hex.len / 2;
+        for (argb[skip..], 0..) |*byte, i| byte.* = try nibble(hex[i * 2]) << 4 | try nibble(hex[i * 2 + 1]);
+    } else return error.Malformed;
+    try w.raw(&.{ argb[3], argb[2], argb[1], argb[0] });
+}
+
+fn tintNameUp(w: *Writer, old: []const u8) Error!void {
+    for (tint_names) |pair| {
+        if (std.mem.eql(u8, old, pair[1])) return w.str(pair[0]);
+    }
+    const prefix = "persona_";
+    try w.str(if (std.mem.startsWith(u8, old, prefix)) old[prefix.len..] else old);
+}
+
+/// A 1.16.100 skin and the trusted flag that follows it, in the native layout.
+/// `between` is how many strings sit between the skin and that flag.
+pub fn up(p: wire.Pipe, comptime between: usize) Error!void {
+    const r = p.r;
+    const w = p.w;
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.bytes(8);
+    _ = try p.str();
+    const animations = try r.int(u32);
+    if (animations > r.remaining() / 24) return error.Malformed;
+    try w.vu32(animations);
+    for (0..animations) |_| {
+        _ = try p.bytes(8);
+        _ = try p.str();
+        try w.vu32(try r.int(u32));
+        _ = try p.bytes(4);
+        try w.vu32(try r.int(u32));
+    }
+    _ = try p.bytes(8);
+    _ = try p.str();
+    _ = try p.str();
+    // The version of the engine the geometry was made for, which 1.16.100 leaves out
+    try w.str("");
+    _ = try p.str();
+    const flags = (try r.take(3))[0..3].*;
+    _ = try p.str();
+    _ = try p.str();
+    try w.byte(if (std.ascii.eqlIgnoreCase(try r.str(), "slim")) 0 else 1);
+    try colourBytes(w, try r.str());
+
+    const pieces = try r.int(u32);
+    if (pieces > r.remaining() / 5) return error.Malformed;
+    try w.vu32(pieces);
+    for (0..pieces) |_| {
+        _ = try p.str();
+        const kind = try r.str();
+        const number: u32 = for (piece_types, 0..) |name, i| {
+            if (std.mem.eql(u8, kind, name)) break @intCast(i);
+        } else 0;
+        try w.int(u32, number);
+        try uuidBytes(w, try r.str());
+        _ = try p.byte();
+        _ = try p.str();
+    }
+
+    const tints = try r.int(u32);
+    if (tints > r.remaining() / 9) return error.Malformed;
+    try w.vu32(tints);
+    for (0..tints) |_| {
+        try tintNameUp(w, try r.str());
+        if (try r.int(u32) != 4) return error.Malformed;
+        for (0..4) |_| try colourBytes(w, try r.str());
+    }
+
+    var after = r.*;
+    for (0..between) |_| _ = try after.str();
+    const trusted = try after.boolean();
+    try w.raw(&flags);
+    try w.boolean(false);
+    try w.boolean(true);
+    try w.str(if (trusted) "True" else "False");
+    try w.str("");
 }

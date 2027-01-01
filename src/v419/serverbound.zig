@@ -452,3 +452,11 @@ pub fn tickSync(c: *Ctx, r: *Reader) Error!void {
     try w.raw(asked);
     try c.reply(&w);
 }
+
+pub fn playerSkin(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.bytes(16);
+    try @import("skin.zig").up(p, 2);
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.r.boolean();
+}
