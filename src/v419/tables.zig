@@ -160,6 +160,28 @@ pub const items = struct {
         return if (native == 0) null else .{ .id = native, .meta = meta };
     }
 
+    /// The name 1.16.100 gives one of its items.
+    pub fn oldName(id: i32) ?[]const u8 {
+        var at: usize = 0;
+        var count: u32 = 0;
+        var shift: u5 = 0;
+        while (true) : (shift += 7) {
+            const byte = start_game_table[at];
+            at += 1;
+            count |= @as(u32, byte & 0x7f) << shift;
+            if (byte & 0x80 == 0) break;
+        }
+        for (0..count) |_| {
+            // No item name is long enough to need a second length byte
+            const len = start_game_table[at];
+            const name = start_game_table[at + 1 ..][0..len];
+            at += 1 + @as(usize, len);
+            if (std.mem.readInt(i16, start_game_table[at..][0..2], .little) == id) return name;
+            at += 3;
+        }
+        return null;
+    }
+
     /// The stock runtime ID of a native item name.
     pub fn nativeId(name: []const u8) ?i16 {
         var r = layout.names;

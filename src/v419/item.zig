@@ -106,71 +106,97 @@ fn writeEmpty(w: *Writer, comptime form: Native, net_id: i32) Error!void {
     try w.vu32(0);
 }
 
-/// Reads one 1.16.100 stack and writes its native form. Returns false, having
-/// written nothing, when the item has no native counterpart.
-pub fn convertUp(s: *Session, r: *Reader, w: *Writer, comptime old: Old, comptime native: Native) Error!bool {
-    const net_id: i32 = if (old == .instance) try r.vi32() else 0;
-    const id = try r.vi32();
-    if (id == 0) {
+/// A 1.16.100 stack as read off the wire, its user data still in that form.
+pub const OldStack = struct {
+    id: i32 = 0,
+    count: u16 = 0,
+    meta: u16 = 0,
+    tag: []const u8 = &.{},
+    tag_form: nbt.Form = .network,
+    /// The two lists of block names, still encoded
+    lists: []const u8 = &.{ 0, 0 },
+
+    /// Reads a bare stack. An inventory's stack is led by its network ID,
+    /// which the caller reads.
+    pub fn read(r: *Reader) Error!OldStack {
+        var stack: OldStack = .{ .id = try r.vi32() };
+        if (stack.id == 0) return stack;
+        const aux = try r.vi32();
+        stack.count = @intCast(aux & 0xff);
+        stack.meta = @truncate(@as(u32, @bitCast(aux >> 8)));
+        const marker = try r.int(i16);
+        if (marker == -1) {
+            if (try r.byte() != 1) return error.Malformed;
+            stack.tag = try r.nbt();
+        } else if (marker > 0) {
+            const start = r.pos;
+            try r.skipNbtLe();
+            stack.tag = r.since(start);
+            stack.tag_form = .little_endian;
+        } else if (marker != 0) return error.Malformed;
+        const lists = r.pos;
+        inline for (0..2) |_| {
+            const n = try r.vi32();
+            if (n < 0 or n > r.remaining()) return error.Malformed;
+            for (0..@intCast(n)) |_| _ = try r.str();
+        }
+        stack.lists = r.since(lists);
+        if (stack.id == tables.items.old_shield) _ = try r.vi64();
+        return stack;
+    }
+
+    /// Writes the user data the native protocol carries behind a length.
+    pub fn writeExtra(self: *const OldStack, w: *Writer, shield: bool) Error!void {
+        const prefix = try w.room(5);
+        const start = w.pos;
+        if (self.tag.len != 0) {
+            try w.int(i16, -1);
+            try w.byte(1);
+            var tree: Reader = .init(self.tag);
+            if (self.tag_form == .network) try nbt.convert(&tree, w, .network) else try w.raw(self.tag);
+        } else try w.int(i16, 0);
+        var lists: Reader = .init(self.lists);
+        inline for (0..2) |_| {
+            const n: u32 = @intCast(try lists.vi32());
+            try w.int(u32, n);
+            for (0..n) |_| {
+                const text = try lists.str();
+                if (text.len > std.math.maxInt(u16)) return error.Malformed;
+                try w.int(u16, @intCast(text.len));
+                try w.raw(text);
+            }
+        }
+        if (shield) try w.int(i64, 0);
+        closePrefix(w, prefix, start);
+    }
+};
+
+/// Writes the native form of a 1.16.100 stack. Returns false, having written
+/// nothing, when the item has no native counterpart.
+pub fn up(s: *const Session, stack: *const OldStack, net_id: i32, w: *Writer, comptime native: Native) Error!bool {
+    if (stack.id == 0) {
         try writeEmpty(w, native, net_id);
         return true;
     }
-    const aux = try r.vi32();
-    const count: u16 = @intCast(aux & 0xff);
-    const meta: u16 = @truncate(@as(u32, @bitCast(aux >> 8)));
-
-    const marker = try r.int(i16);
-    var nbt_bytes: []const u8 = &.{};
-    var nbt_form: nbt.Form = .network;
-    if (marker == -1) {
-        if (try r.byte() != 1) return error.Malformed;
-        nbt_bytes = try r.nbt();
-    } else if (marker > 0) {
-        const start = r.pos;
-        try r.skipNbtLe();
-        nbt_bytes = r.since(start);
-        nbt_form = .little_endian;
-    } else if (marker != 0) return error.Malformed;
-    const lists = r.pos;
-    inline for (0..2) |_| {
-        const n = try r.vi32();
-        if (n < 0 or n > r.remaining()) return error.Malformed;
-        for (0..@intCast(n)) |_| _ = try r.str();
-    }
-    var strings: Reader = .init(r.since(lists));
-    if (id == tables.items.old_shield) _ = try r.vi64();
-
-    const mapped = s.itemToNative(id, meta) orelse return false;
+    const mapped = s.itemToNative(stack.id, stack.meta) orelse return false;
     if (native == .instance) try w.int(i16, @intCast(mapped.id)) else try w.vi32(mapped.id);
-    try w.int(u16, count);
+    try w.int(u16, stack.count);
     try w.vu32(mapped.meta);
     if (native == .instance) {
         try w.boolean(net_id != 0);
         if (net_id != 0) try w.vi32(net_id);
         try w.vu32(mapped.block);
     } else try w.vi32(@bitCast(mapped.block));
-
-    const prefix = try w.room(5);
-    const start = w.pos;
-    if (nbt_bytes.len != 0) {
-        try w.int(i16, -1);
-        try w.byte(1);
-        var tree: Reader = .init(nbt_bytes);
-        if (nbt_form == .network) try nbt.convert(&tree, w, .network) else try w.raw(nbt_bytes);
-    } else try w.int(i16, 0);
-    inline for (0..2) |_| {
-        const n: u32 = @intCast(try strings.vi32());
-        try w.int(u32, n);
-        for (0..n) |_| {
-            const text = try strings.str();
-            if (text.len > std.math.maxInt(u16)) return error.Malformed;
-            try w.int(u16, @intCast(text.len));
-            try w.raw(text);
-        }
-    }
-    if (mapped.id == tables.items.native_shield) try w.int(i64, 0);
-    closePrefix(w, prefix, start);
+    try stack.writeExtra(w, mapped.id == tables.items.native_shield);
     return true;
+}
+
+/// Reads one 1.16.100 stack and writes its native form. Returns false, having
+/// written nothing, when the item has no native counterpart.
+pub fn convertUp(s: *const Session, r: *Reader, w: *Writer, comptime old: Old, comptime native: Native) Error!bool {
+    const net_id: i32 = if (old == .instance) try r.vi32() else 0;
+    const stack = try OldStack.read(r);
+    return up(s, &stack, net_id, w, native);
 }
 
 /// Fills in the length of what was written since `start`, in front of it, and
