@@ -28,6 +28,8 @@ pub fn build(b: *std.Build) void {
     const file = b.fmt("MultiVersion{s}", .{target.result.dynamicLibSuffix()});
     b.getInstallStep().dependOn(&b.addInstallFileWithDir(plugin.getEmittedBin(), .{ .custom = "plugins" }, file).step);
 
+    b.addNamedLazyPath("plugin", plugin.getEmittedBin());
+
     const options = b.addOptions();
     options.addOption(u32, "only", only);
     options.addOption(usize, "fuzz_rounds", b.option(usize, "fuzz-rounds", "Changed copies of each fixture to try") orelse 16);
