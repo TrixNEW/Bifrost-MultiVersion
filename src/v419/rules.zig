@@ -10,6 +10,7 @@ const join = @import("join.zig");
 const chunk = @import("chunk.zig");
 const inventory = @import("inventory.zig");
 const commands = @import("commands.zig");
+const forms = @import("forms.zig");
 
 pub const clientbound: R.Table = R.table(&.{
     R.same(1, "Login"),
@@ -22,7 +23,6 @@ pub const clientbound: R.Table = R.table(&.{
     R.same(17, "TakeItemActor"),
     R.same(18, "MoveActorAbsolute"),
     R.same(22, "AddPainting"),
-    R.same(25, "LevelEvent"),
     R.same(26, "BlockEvent"),
     R.same(34, "BlockPickRequest"),
     R.same(42, "SetHealth"),
@@ -30,7 +30,7 @@ pub const clientbound: R.Table = R.table(&.{
     R.same(45, "Respawn"),
     R.same(48, "PlayerHotBar"),
     R.same(51, "ContainerSetData"),
-    R.drop(52, "CraftingData", "TODO"),
+    R.drop(52, "CraftingData", "1.16.100 keeps its own recipes, and is known to crash on a current list"),
     R.same(54, "GUIDataPickItem"),
     R.same(55, "AdventureSettings"),
     R.same(59, "SetCommandsEnabled"),
@@ -52,9 +52,7 @@ pub const clientbound: R.Table = R.table(&.{
     R.same(95, "AutomationClientConnect"),
     R.same(96, "SetLastHurtBy"),
     R.same(97, "BookEdit"),
-    R.same(100, "ModalFormRequest"),
     R.same(102, "ServerSettingsRequest"),
-    R.same(103, "ServerSettingsResponse"),
     R.same(104, "ShowProfile"),
     R.same(105, "SetDefaultGameType"),
     R.same(106, "RemoveObjective"),
@@ -65,7 +63,6 @@ pub const clientbound: R.Table = R.table(&.{
     R.same(115, "NetworkStackLatency"),
     R.same(117, "ScriptCustomEvent"),
     R.same(119, "AvailableActorIdentifiers"),
-    R.drop(123, "LevelSoundEvent", "TODO"),
     R.same(124, "LevelEventGeneric"),
     R.same(129, "ClientCacheStatus"),
     R.same(136, "ClientCacheMissResponse"),
@@ -261,6 +258,10 @@ pub const clientbound: R.Table = R.table(&.{
     R.edit(76, "AvailableCommands", .structural, commands.availableCommands),
     R.edit(67, "ClientBoundMapItemData", .structural, cb.mapItemData),
     .{ 162, .{ .name = "ItemRegistry", .class = .stateful, .action = .{ .rewrite = .{ .slack = 16, .body = join.itemRegistry } }, .note = "1.16.100 keeps its own item list; the backend's is checked against the one this build knows", .deviates = "go-multiversion passes on every component item; here the client is told of none, as it could not match them to its own list" } },
+    R.edit(25, "LevelEvent", .semantic, cb.levelEvent),
+    R.custom(123, "LevelSoundEvent", .semantic, cb.levelSoundEvent),
+    R.edit(100, "ModalFormRequest", .semantic, forms.request),
+    R.edit(103, "ServerSettingsResponse", .semantic, forms.request),
 });
 // TODO clientbound: 5:Disconnect 6:ResourcePacksInfo 7:ResourcePackStack 8:ResourcePackClientResponse 9:Text 11:StartGame 12:AddPlayer 13:AddActor 15:AddItemActor 19:MovePlayer 21:UpdateBlock 27:ActorEvent 28:MobEffect 29:UpdateAttributes 30:InventoryTransaction 31:MobEquipment 32:MobArmourEquipment 33:Interact 35:ActorPickRequest 36:PlayerAction 38:HurtArmour 39:SetActorData 40:SetActorMotion 41:SetActorLink 44:Animate 46:ContainerOpen 47:ContainerClose 49:InventoryContent 50:InventorySlot 56:BlockActorData 58:LevelChunk 61:ChangeDimension 63:PlayerList 65:Event 67:ClientBoundMapItemData 68:MapInfoRequest 69:RequestChunkRadius 72:GameRulesChanged 74:BossEvent 76:AvailableCommands 77:CommandRequest 78:CommandBlockUpdate 79:CommandOutput 85:Transfer 86:PlaySound 87:StopSound 88:SetTitle 90:StructureBlockUpdate 91:ShowStoreOffer 93:PlayerSkin 98:NPCRequest 99:PhotoTransfer 101:ModalFormResponse 108:SetScore 110:UpdateBlockSynced 111:MoveActorDelta 112:SetScoreboardIdentity 118:SpawnParticleEffect 121:NetworkChunkPublisherUpdate 122:BiomeDefinitionList 125:LecternUpdate 130:OnScreenTextureAnimation 131:MapCreateLockedCopy 132:StructureTemplateDataRequest 133:StructureTemplateDataResponse 135:ClientCacheBlobStatus 137:EducationSettings 138:Emote 141:AnvilDamage 143:NetworkSettings 144:PlayerAuthInput 145:CreativeContent 147:ItemStackRequest 148:ItemStackResponse 149:PlayerArmourDamage 151:UpdatePlayerGameType 153:PositionTrackingDBServerBroadcast 158:AnimateEntity 159:CameraShake 161:CorrectPlayerMovePrediction 162:ItemRegistry 172:UpdateSubChunkBlocks 187:UpdateAbilities
 

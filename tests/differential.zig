@@ -186,3 +186,83 @@ test "clientbound packets match go-multiversion" {
 test "serverbound packets match go-multiversion" {
     try run(.serverbound, "serverbound.bin");
 }
+
+/// Whether two packets carrying a form say the same thing: the ID must be
+/// equal, and the JSON equal as a value, since the reference writes its keys
+/// in another order.
+fn sameForm(allocator: std.mem.Allocator, want: []const u8, got: []const u8) !bool {
+    var sides: [2]std.json.Parsed(std.json.Value) = undefined;
+    for ([_][]const u8{ want, got }, &sides) |bytes, *side| {
+        var r: mv.wire.Reader = .init(bytes);
+        if (try r.header() != 100 or try r.vu32() != 7) return false;
+        const text = try r.str();
+        if (!r.done()) return false;
+        side.* = std.json.parseFromSlice(std.json.Value, allocator, text, .{}) catch {
+            // Neither side touches what is not JSON
+            return std.mem.eql(u8, want, got);
+        };
+    }
+    defer for (sides) |side| side.deinit();
+    return sameValue(sides[0].value, sides[1].value);
+}
+
+fn sameValue(a: std.json.Value, b: std.json.Value) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    return switch (a) {
+        .null => true,
+        .bool => |v| v == b.bool,
+        .integer => |v| v == b.integer,
+        .float => |v| v == b.float,
+        .number_string => |v| std.mem.eql(u8, v, b.number_string),
+        .string => |v| std.mem.eql(u8, v, b.string),
+        .array => |v| v.items.len == b.array.items.len and for (v.items, b.array.items) |x, y| {
+            if (!sameValue(x, y)) break false;
+        } else true,
+        .object => |v| v.count() == b.object.count() and blk: {
+            var it = v.iterator();
+            while (it.next()) |entry| {
+                const other = b.object.get(entry.key_ptr.*) orelse break :blk false;
+                if (!sameValue(entry.value_ptr.*, other)) break :blk false;
+            }
+            break :blk true;
+        },
+    };
+}
+
+test "packets translated by meaning match go-multiversion" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, options.fixtures, .{});
+    defer dir.close(io);
+    const data = try dir.readFileAlloc(io, "cases.bin", allocator, .unlimited);
+    defer allocator.free(data);
+    var sink: support.Sink = try .init(allocator, 1 << 16);
+    defer sink.deinit();
+    const abi_sink = sink.abiSink();
+    const shared: v419.Shared = .{};
+
+    var fixture: Fixture = .{ .data = data };
+    var failed: u32 = 0;
+    var count: u32 = 0;
+    while (fixture.next()) |record| : (count += 1) {
+        const expected = record.outputs.?;
+        sink.reset();
+        var session: v419.Session = .init(&shared);
+        var stats: mv.translate.Stats = .{};
+        const result = v419.fromBackend(&session, &stats, record.input, &abi_sink);
+        var ok = result == .handled and sink.packets.items.len == expected.len;
+        if (ok) for (expected, 0..) |want, index| {
+            const got = sink.bytes(index);
+            if (std.mem.eql(u8, want, got)) continue;
+            if (record.id == 100 and try sameForm(allocator, want, got)) continue;
+            ok = false;
+        };
+        if (ok) continue;
+        failed += 1;
+        std.debug.print("\ncase {d} (packet {d}): result {t}, {d} packets, expected {d}\n  in   {x}\n", .{ record.seed, record.id, result, sink.packets.items.len, expected.len, record.input });
+        for (expected) |want| std.debug.print("  want {x}\n", .{want});
+        for (0..sink.packets.items.len) |index| std.debug.print("  got  {x}\n", .{sink.bytes(index)});
+    }
+    try std.testing.expect(count >= 31);
+    if (failed != 0) return error.DiffersFromReference;
+}

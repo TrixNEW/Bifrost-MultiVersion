@@ -156,7 +156,13 @@ pub fn Rules(comptime Session: type) type {
                     }
                     ctx.send(&w) catch return bad(stats, direction, policy);
                 },
-                .custom => |run| run(&ctx, &r) catch return bad(stats, direction, policy),
+                .custom => |run| {
+                    run(&ctx, &r) catch return bad(stats, direction, policy);
+                    if (ctx.skip) {
+                        stats.dropped += 1;
+                        return .handled;
+                    }
+                },
             }
             stats.translated += 1;
             return .handled;

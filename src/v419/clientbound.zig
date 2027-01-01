@@ -98,8 +98,11 @@ pub fn setActorLink(_: *Ctx, p: Pipe) Error!void {
     _ = try p.bytes(3);
 }
 
-pub fn containerOpen(_: *Ctx, p: Pipe) Error!void {
-    _ = try p.bytes(2);
+pub fn containerOpen(c: *Ctx, p: Pipe) Error!void {
+    // A native client names the kind of container again when it closes one
+    const window = try p.bytes(2);
+    c.session.window = window[0];
+    c.session.window_kind = window[1];
     try blockPos(p);
     _ = try p.vi64();
 }
@@ -210,6 +213,7 @@ pub fn passThrough(_: *Ctx, p: Pipe) Error!void {
 }
 
 const skins = @import("skin.zig");
+const sounds = @import("sounds.zig");
 
 pub fn movePlayer(_: *Ctx, p: Pipe) Error!void {
     _ = try p.vu64();
@@ -947,4 +951,73 @@ pub fn mapItemData(_: *Ctx, p: Pipe) Error!void {
 /// number 1.16.100 packs it into.
 fn packedColour(w: *wire.Writer, bgra: *const [4]u8) Error!void {
     try w.vu32(@as(u32, bgra[2]) | @as(u32, bgra[1]) << 8 | @as(u32, bgra[0]) << 16 | @as(u32, bgra[3]) << 24);
+}
+
+const legacy_particle = 0x4000;
+/// A particle the native protocol added in the middle of the numbering, which
+/// moved every later one up by one.
+const added_particle = 18;
+
+/// An effect in the world. Some carry a block or an item in their data.
+pub fn levelEvent(c: *Ctx, p: Pipe) Error!void {
+    const native = try p.r.vi32();
+    var kind = native;
+    if (native > legacy_particle and native < 2 * legacy_particle) {
+        const particle = native - legacy_particle;
+        if (particle == added_particle) {
+            c.skip = true;
+            return;
+        }
+        if (particle > added_particle) kind -= 1;
+    }
+    try p.w.vi32(kind);
+    _ = try p.bytes(12);
+    const data: u32 = @bitCast(try p.r.vi32());
+    const old: u32 = switch (native) {
+        // A block breaking, and the dust of one
+        2001, legacy_particle | 21 => c.session.blockToOld(data),
+        // A block being hit: the face above the block
+        2014 => data & 0xff000000 | c.session.blockToOld(data & 0xffffff),
+        // An item breaking
+        legacy_particle | 14 => blk: {
+            const shown = c.session.itemToOld(@as(i16, @bitCast(@as(u16, @truncate(data >> 16)))), data & 0xffff, 0) orelse {
+                c.skip = true;
+                return;
+            };
+            break :blk @as(u32, @as(u16, @bitCast(@as(i16, @truncate(shown.id))))) << 16 | (shown.meta & 0xffff);
+        },
+        else => data,
+    };
+    try p.w.vi32(@bitCast(old));
+}
+
+const door_sounds = [_][]const u8{ "door.open", "door.close", "trapdoor.open", "trapdoor.close", "fence_gate.open", "fence_gate.close" };
+
+/// A sound in the world. The native protocol names it; 1.16.100 numbers it,
+/// and plays doors through a level event.
+pub fn levelSoundEvent(c: *Ctx, r: *Reader) Error!void {
+    const name = try r.str();
+    const position = try r.take(12);
+    const extra = try r.vi32();
+    const entity = try r.str();
+    const tail = try r.take(2);
+    for (door_sounds) |door| {
+        if (!std.mem.eql(u8, name, door)) continue;
+        var w = try c.begin(25, 24);
+        try w.vi32(1003);
+        try w.raw(position);
+        try w.vi32(0);
+        return c.send(&w);
+    }
+    const number = sounds.number(name) orelse {
+        c.skip = true;
+        return;
+    };
+    var w = try c.begin(123, 32 + entity.len);
+    try w.vu32(number);
+    try w.raw(position);
+    try w.vi32(soundData(c.session, name, extra, .clientbound).?);
+    try w.str(entity);
+    try w.raw(tail);
+    try c.send(&w);
 }
