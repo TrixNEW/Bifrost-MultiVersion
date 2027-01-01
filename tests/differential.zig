@@ -1,0 +1,128 @@
+//! Compares every translation with what go-multiversion produced for the same
+//! input. The fixtures come from tools/oracle at a pinned revision.
+const std = @import("std");
+const mv = @import("multiversion");
+const options = @import("options");
+const support = @import("support.zig");
+const v419 = mv.v419;
+
+const Record = struct {
+    id: u32,
+    seed: u32,
+    input: []const u8,
+    /// Null where the reference itself failed on the input
+    outputs: ?[]const []const u8,
+};
+
+const Fixture = struct {
+    data: []const u8,
+    pos: usize = 0,
+    outputs: [64][]const u8 = undefined,
+
+    fn word(self: *Fixture) u32 {
+        defer self.pos += 4;
+        return std.mem.readInt(u32, self.data[self.pos..][0..4], .little);
+    }
+
+    fn blob(self: *Fixture) []const u8 {
+        const len = self.word();
+        defer self.pos += len;
+        return self.data[self.pos..][0..len];
+    }
+
+    fn next(self: *Fixture) ?Record {
+        if (self.pos >= self.data.len) return null;
+        var record: Record = .{ .id = self.word(), .seed = self.word(), .input = self.blob(), .outputs = null };
+        const count = self.word();
+        if (count == std.math.maxInt(u32)) return record;
+        for (self.outputs[0..count]) |*out| out.* = self.blob();
+        record.outputs = self.outputs[0..count];
+        return record;
+    }
+};
+
+const Tally = struct { pass: u32 = 0, fail: u32 = 0, skipped: u32 = 0 };
+
+fn run(comptime direction: mv.translate.Direction, comptime file: []const u8) !void {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, options.fixtures, .{});
+    defer dir.close(io);
+    const data = try dir.readFileAlloc(io, file, allocator, .unlimited);
+    defer allocator.free(data);
+
+    var sink: support.Sink = try .init(allocator, 8 << 20);
+    defer sink.deinit();
+    const abi_sink = sink.abiSink();
+    const shared: v419.Shared = .{};
+    const table = if (direction == .clientbound) &v419.rules.clientbound else &v419.rules.serverbound;
+    const target: @TypeOf(sink.packets.items[0].target) = if (direction == .clientbound) .player else .backend;
+
+    var tallies: [1024]Tally = @splat(.{});
+    var fixture: Fixture = .{ .data = data };
+    var shown: u32 = 0;
+    while (fixture.next()) |record| {
+        const tally = &tallies[record.id];
+        const rule = table[record.id];
+        const expected = record.outputs orelse {
+            tally.skipped += 1;
+            continue;
+        };
+        if (rule != null and rule.?.deviates.len != 0) {
+            tally.skipped += 1;
+            continue;
+        }
+        sink.reset();
+        var session: v419.Session = .init(&shared);
+        var stats: mv.translate.Stats = .{};
+        const result = if (direction == .clientbound)
+            v419.fromBackend(&session, &stats, record.input, &abi_sink)
+        else
+            v419.fromPlayer(&session, &stats, record.input, &abi_sink);
+        var ok = result != .fail;
+        if (ok) switch (result) {
+            .pass => ok = expected.len == 1 and std.mem.eql(u8, expected[0], record.input),
+            else => {
+                ok = sink.packets.items.len == expected.len;
+                if (ok) for (expected, 0..) |want, index| {
+                    if (sink.packets.items[index].target != target or !std.mem.eql(u8, want, sink.bytes(index))) ok = false;
+                };
+            },
+        };
+        if (ok) {
+            tally.pass += 1;
+            continue;
+        }
+        tally.fail += 1;
+        if (options.only == record.id and shown < 3) {
+            shown += 1;
+            std.debug.print("\n{t} {d} seed {d}: result {t}, {d} packets, expected {d}\n  in   {x}\n", .{ direction, record.id, record.seed, result, sink.packets.items.len, expected.len, record.input });
+            for (expected, 0..) |want, index| {
+                std.debug.print("  want {x}\n", .{want});
+                if (index < sink.packets.items.len) {
+                    const got = sink.bytes(index);
+                    std.debug.print("  got  {x}\n", .{got});
+                    const at = std.mem.indexOfDiff(u8, want, got) orelse 0;
+                    std.debug.print("  first difference at byte {d}\n", .{at});
+                }
+            }
+        }
+    }
+
+    var failed: u32 = 0;
+    for (tallies, 0..) |tally, id| {
+        if (tally.fail == 0) continue;
+        failed += 1;
+        const name = if (table[id]) |rule| rule.name else "no rule";
+        std.debug.print("{t} {d} {s}: {d} of {d} differ from the reference\n", .{ direction, id, name, tally.fail, tally.fail + tally.pass });
+    }
+    if (failed != 0) return error.DiffersFromReference;
+}
+
+test "clientbound packets match go-multiversion" {
+    try run(.clientbound, "clientbound.bin");
+}
+
+test "serverbound packets match go-multiversion" {
+    try run(.serverbound, "serverbound.bin");
+}
