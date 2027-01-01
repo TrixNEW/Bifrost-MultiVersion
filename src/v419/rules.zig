@@ -5,6 +5,7 @@ const root = @import("root.zig");
 const R = root.R;
 const cb = @import("clientbound.zig");
 const sb = @import("serverbound.zig");
+const entity = @import("entity.zig");
 
 pub const clientbound: R.Table = R.table(&.{
     R.same(1, "Login"),
@@ -238,6 +239,17 @@ pub const clientbound: R.Table = R.table(&.{
     .{ 141, .{ .name = "AnvilDamage", .class = .unsupported, .action = .drop, .note = "only a client sends this", .deviates = "go-multiversion translates it; a backend has no business sending it" } },
     .{ 144, .{ .name = "PlayerAuthInput", .class = .unsupported, .action = .drop, .note = "only a client sends this", .deviates = "go-multiversion translates it; a backend has no business sending it" } },
     .{ 147, .{ .name = "ItemStackRequest", .class = .unsupported, .action = .drop, .note = "only a client sends this", .deviates = "go-multiversion translates it; a backend has no business sending it" } },
+    R.edit(44, "Animate", .structural, cb.animate),
+    R.edit(91, "ShowStoreOffer", .structural, cb.showStoreOffer),
+    R.edit(99, "PhotoTransfer", .structural, cb.photoTransfer),
+    R.edit(153, "PositionTrackingDBServerBroadcast", .structural, cb.positionTracking),
+    .{ 187, .{ .name = "UpdateAbilities", .class = .semantic, .action = .{ .rewrite = .{ .id = 55, .body = cb.updateAbilities } }, .note = "sent as the adventure settings 1.16.100 had" } },
+    .{ 65, .{ .name = "Event", .class = .unsupported, .action = .drop, .note = "telemetry the client only forwards to its maker", .deviates = "go-multiversion translates it" } },
+    R.same(133, "StructureTemplateDataResponse"),
+    R.custom(12, "AddPlayer", .semantic, entity.addPlayer),
+    R.edit(13, "AddActor", .semantic, entity.addActor),
+    R.edit(15, "AddItemActor", .semantic, entity.addItemActor),
+    R.edit(39, "SetActorData", .semantic, entity.setActorData),
 });
 // TODO clientbound: 5:Disconnect 6:ResourcePacksInfo 7:ResourcePackStack 8:ResourcePackClientResponse 9:Text 11:StartGame 12:AddPlayer 13:AddActor 15:AddItemActor 19:MovePlayer 21:UpdateBlock 27:ActorEvent 28:MobEffect 29:UpdateAttributes 30:InventoryTransaction 31:MobEquipment 32:MobArmourEquipment 33:Interact 35:ActorPickRequest 36:PlayerAction 38:HurtArmour 39:SetActorData 40:SetActorMotion 41:SetActorLink 44:Animate 46:ContainerOpen 47:ContainerClose 49:InventoryContent 50:InventorySlot 56:BlockActorData 58:LevelChunk 61:ChangeDimension 63:PlayerList 65:Event 67:ClientBoundMapItemData 68:MapInfoRequest 69:RequestChunkRadius 72:GameRulesChanged 74:BossEvent 76:AvailableCommands 77:CommandRequest 78:CommandBlockUpdate 79:CommandOutput 85:Transfer 86:PlaySound 87:StopSound 88:SetTitle 90:StructureBlockUpdate 91:ShowStoreOffer 93:PlayerSkin 98:NPCRequest 99:PhotoTransfer 101:ModalFormResponse 108:SetScore 110:UpdateBlockSynced 111:MoveActorDelta 112:SetScoreboardIdentity 118:SpawnParticleEffect 121:NetworkChunkPublisherUpdate 122:BiomeDefinitionList 125:LecternUpdate 130:OnScreenTextureAnimation 131:MapCreateLockedCopy 132:StructureTemplateDataRequest 133:StructureTemplateDataResponse 135:ClientCacheBlobStatus 137:EducationSettings 138:Emote 141:AnvilDamage 143:NetworkSettings 144:PlayerAuthInput 145:CreativeContent 147:ItemStackRequest 148:ItemStackResponse 149:PlayerArmourDamage 151:UpdatePlayerGameType 153:PositionTrackingDBServerBroadcast 158:AnimateEntity 159:CameraShake 161:CorrectPlayerMovePrediction 162:ItemRegistry 172:UpdateSubChunkBlocks 187:UpdateAbilities
 
@@ -246,7 +258,7 @@ pub const serverbound: R.Table = R.table(&.{
     R.same(4, "ClientToServerHandshake"),
     R.drop(20, "PassengerJump", "the native protocol reports a mount's jump in the input packet, which 1.16.100 does not"),
     R.edit(21, "UpdateBlock", .semantic, sb.updateBlock),
-    .{ 23, .{ .name = "TickSync", .class = .stateful, .action = .{ .custom = sb.tickSync }, .note = "answered here: the native protocol has no tick exchange" } },
+    .{ 23, .{ .name = "TickSync", .class = .stateful, .action = .{ .custom = sb.tickSync }, .note = "answered here: the native protocol has no tick exchange", .deviates = "go-multiversion leaves the client without an answer" } },
     R.same(34, "BlockPickRequest"),
     R.same(45, "Respawn"),
     R.drop(53, "CraftingEvent", "not in the native protocol; crafting goes through item stack requests"),
@@ -269,7 +281,7 @@ pub const serverbound: R.Table = R.table(&.{
     R.same(117, "ScriptCustomEvent"),
     R.same(129, "ClientCacheStatus"),
     .{ 130, .{ .name = "MapCreateLockedCopy", .class = .id_remap, .action = .{ .rewrite = .{ .id = 131, .body = cb.passThrough } } } },
-    R.edit(132, "StructureTemplateDataRequest", .structural, sb.structureTemplateDataRequest),
+    .{ 132, .{ .name = "StructureTemplateDataRequest", .class = .structural, .action = .{ .rewrite = .{ .body = sb.structureTemplateDataRequest } }, .deviates = "go-multiversion reads this ID as the response to the request" } },
     R.same(139, "MultiPlayerSettings"),
     R.same(140, "SettingsCommand"),
     R.same(152, "EmoteList"),

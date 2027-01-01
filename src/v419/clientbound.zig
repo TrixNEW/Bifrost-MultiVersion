@@ -334,9 +334,15 @@ pub fn setScoreboardIdentity(_: *Ctx, p: Pipe) Error!void {
     }
 }
 
-pub fn bossEvent(_: *Ctx, p: Pipe) Error!void {
+pub fn bossEvent(c: *Ctx, p: Pipe) Error!void {
     _ = try p.vi64();
     const kind = try p.r.byte();
+    // Joining and leaving a bar name a player, which the native packet no
+    // longer does, and only a client asks for a bar
+    if (kind == 1 or kind == 3 or kind == 8) {
+        c.skip = true;
+        return;
+    }
     try p.w.vu32(kind);
     const title = try p.r.str();
     _ = try p.r.str();
@@ -351,7 +357,6 @@ pub fn bossEvent(_: *Ctx, p: Pipe) Error!void {
             try p.w.vu32(colour);
             try p.w.vu32(overlay);
         },
-        1, 3 => try p.w.vi64(0),
         2 => {},
         4 => try p.w.raw(health),
         5 => try p.w.str(title),
@@ -724,4 +729,105 @@ pub fn creativeContent(c: *Ctx, r: *Reader) Error!void {
         _ = try item.down(c.session, &stack, &w, .stack);
     }
     try c.send(&w);
+}
+
+pub fn animate(_: *Ctx, p: Pipe) Error!void {
+    const action = try p.r.byte();
+    try p.w.vi32(action);
+    _ = try p.vu64();
+    const value = try p.r.take(4);
+    // Only rowing carries a value
+    if (action & 0x80 != 0) try p.w.raw(value);
+    if (try p.r.boolean()) _ = try p.r.str();
+    _ = try p.r.byte();
+}
+
+pub fn showStoreOffer(_: *Ctx, p: Pipe) Error!void {
+    const offer = try p.r.take(16);
+    if (std.mem.allEqual(u8, offer, 0)) try p.w.str("") else {
+        try skins.uuidText(p.w, offer[0..16]);
+    }
+    // 1.16.100 only tells the marketplace from everything else
+    try p.w.boolean(try p.r.byte() != 0);
+}
+
+pub fn photoTransfer(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.str();
+}
+
+pub fn positionTracking(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.byte();
+    _ = try p.vi32();
+    try p.nbt();
+}
+
+const Ability = struct {
+    const build = 1 << 0;
+    const mine = 1 << 1;
+    const doors_and_switches = 1 << 2;
+    const open_containers = 1 << 3;
+    const attack_players = 1 << 4;
+    const attack_mobs = 1 << 5;
+    const operator_commands = 1 << 6;
+    const teleport = 1 << 7;
+    const flying = 1 << 9;
+    const may_fly = 1 << 10;
+    const muted = 1 << 15;
+    const world_builder = 1 << 16;
+    const no_clip = 1 << 17;
+};
+
+/// Abilities reach 1.16.100 as the adventure settings it had in their place.
+pub const Abilities = struct {
+    player: []const u8,
+    permissions: u8,
+    command_permissions: u8,
+    flags: u32,
+    actions: u32,
+
+    pub fn read(r: *Reader) Error!Abilities {
+        const player = try r.take(8);
+        const permissions = try r.byte();
+        const command_permissions = try r.byte();
+        const layers = try r.count(22);
+        var values: u32 = 0;
+        for (0..layers) |_| {
+            try r.skip(6);
+            values |= try r.int(u32);
+            try r.skip(12);
+        }
+        var flags: u32 = 0;
+        var actions: u32 = 0;
+        if (layers != 0) {
+            if (values & (Ability.build | Ability.mine) == 0) flags |= 0x1;
+            if (values & (Ability.doors_and_switches | Ability.open_containers | Ability.attack_players | Ability.attack_mobs) == 0) flags |= 0x2;
+            if (values & Ability.may_fly != 0) flags |= 0x40;
+            if (values & Ability.no_clip != 0) flags |= 0x80;
+            if (values & Ability.world_builder != 0) flags |= 0x100;
+            if (values & Ability.flying != 0) flags |= 0x200;
+            if (values & Ability.muted != 0) flags |= 0x400;
+            if (values & (Ability.build | Ability.mine) == Ability.build | Ability.mine) actions |= 1 << 0;
+            // The next six abilities and their 1.16.100 permissions are in the same order
+            actions |= (values >> 2 & 0x3f) << 1;
+        }
+        return .{ .player = player, .permissions = permissions, .command_permissions = command_permissions, .flags = flags, .actions = actions };
+    }
+
+    pub fn write(self: *const Abilities, w: *wire.Writer, more_flags: u32) Error!void {
+        try w.vu32(self.flags | more_flags);
+        try w.vu32(self.command_permissions);
+        try w.vu32(self.actions);
+        try w.vu32(self.permissions);
+        try w.vu32(0);
+        try w.raw(self.player);
+    }
+};
+
+pub fn updateAbilities(_: *Ctx, p: Pipe) Error!void {
+    const abilities = try Abilities.read(p.r);
+    // Automatic jumping is the player's own setting, which this flag must not
+    // switch off
+    try abilities.write(p.w, 0x20);
 }

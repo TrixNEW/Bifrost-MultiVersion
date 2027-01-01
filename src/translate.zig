@@ -102,7 +102,8 @@ pub fn Rules(comptime Session: type) type {
         pub const Rewrite = struct {
             /// The packet's ID on the other side, when it differs
             id: ?u32 = null,
-            /// How much larger than the input the output can get
+            /// How much larger the output can get than one and a half times the
+            /// input, which covers what re-encoding values costs
             slack: u32 = 64,
             body: *const fn (*Ctx, wire.Pipe) Error!void,
         };
@@ -144,7 +145,7 @@ pub fn Rules(comptime Session: type) type {
                     return .handled;
                 },
                 .rewrite => |rewrite| {
-                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, bytes.len + rewrite.slack) catch return bad(stats, direction, policy);
+                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, bytes.len + bytes.len / 2 + rewrite.slack) catch return bad(stats, direction, policy);
                     rewrite.body(&ctx, .{ .r = &r, .w = &w }) catch return bad(stats, direction, policy);
                     if (ctx.skip) {
                         stats.dropped += 1;

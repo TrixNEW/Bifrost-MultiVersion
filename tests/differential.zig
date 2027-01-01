@@ -89,6 +89,7 @@ fn run(comptime direction: mv.translate.Direction, comptime file: []const u8) !v
                 };
             },
         };
+        if (!ok and result == .handled and sink.packets.items.len == 1 and expected.len == 1) ok = meantToDiffer(direction, record.id, expected[0], sink.bytes(0));
         if (ok) {
             tally.pass += 1;
             continue;
@@ -117,6 +118,20 @@ fn run(comptime direction: mv.translate.Direction, comptime file: []const u8) !v
         std.debug.print("{t} {d} {s}: {d} of {d} differ from the reference\n", .{ direction, id, name, tally.fail, tally.fail + tally.pass });
     }
     if (failed != 0) return error.DiffersFromReference;
+}
+
+/// Single bytes where this plugin differs from the reference on purpose. The
+/// rest of such a packet is still held to the reference.
+fn meantToDiffer(direction: mv.translate.Direction, id: u32, want: []const u8, got: []const u8) bool {
+    if (want.len != got.len) return false;
+    const at = std.mem.indexOfDiff(u8, want, got) orelse return true;
+    if (!std.mem.eql(u8, want[at + 1 ..], got[at + 1 ..])) return false;
+    return switch (direction) {
+        // Abilities: the automatic jumping flag is left set, as it is the
+        // player's own setting and 1.16.100 servers always sent it
+        .clientbound => id == 187 and at == 1 and got[at] == want[at] | 0x20,
+        .serverbound => false,
+    };
 }
 
 test "clientbound packets match go-multiversion" {
