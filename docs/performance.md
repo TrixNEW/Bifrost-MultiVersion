@@ -5,8 +5,8 @@ revision cd565fb, after is 0a7360d. All players are simulated.
 
 ## Whole proxy
 
-`integration/bench/run.sh ../bifrost <revision> versions+plugin`. Each player sends a 128 byte chat message 20 times a second over
-encrypted RakNet, the server echoes it, and one worker does all the work. Times are there and back in microseconds,
+`integration/bench/run.sh ../bifrost <revision> versions+plugin`. Each player sends a 128 byte chat message 20 times a
+second over encrypted RakNet, the server echoes it, and one worker does all the work. Times are there and back in microseconds,
 with the load program on the same four CPUs. Each cell has both of two runs.
 
 | players | setup | p50 | p95 | p99 | p99.9 | share of one core | allocations per message | resident MiB |
@@ -41,6 +41,8 @@ What this says:
 - 500 players on 1.16.100 took about 63% of a core against 52 to 58% for native ones, and 28 KiB more memory each:
   12 KiB is the plugin's session, the rest the proxy's. Besides translating, their batches are always unpacked and
   packed again, and they use an older cipher that can't be encrypted in parallel.
+  Their messages took 5.6 to 6.0 ms there and back against 1.4 to 3.8; that includes the load program doing the same
+  cipher work on the same CPUs.
 
 Not measured: real clients, real servers, chunk loading at scale, and any network but loopback.
 
