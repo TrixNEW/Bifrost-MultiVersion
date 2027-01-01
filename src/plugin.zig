@@ -9,7 +9,7 @@ const v419 = mv.v419;
 const Stats = mv.translate.Stats;
 
 pub const manifest = @embedFile("plugin.toml");
-pub const capabilities: abi.Capabilities = .{ .events = true, .commands = true, .protocols = true };
+pub const capabilities: abi.Capabilities = .{ .events = true, .commands = true, .packets = true, .protocols = true };
 
 comptime {
     bifrost.exportPlugin(@This());
@@ -55,6 +55,7 @@ pub fn init(api: bifrost.Host) !void {
             .close = close,
             .translate = translate,
         });
+        try host.on(.player_authenticated, completeLogin);
         host.log(.info, "Minecraft {s} (protocol {d}) clients can join", .{ v419.minecraft_version, v419.protocol });
     } else host.log(.info, "no older protocol is enabled in {s}", .{mv.config.path});
     try host.commandWith("multiversion", .{ .description = "Shows what the MultiVersion plugin translated", .permission = .admin }, report);
@@ -137,6 +138,20 @@ fn translate(_: ?*anyopaque, call: *const abi.Translation) callconv(.c) abi.Tran
         .handled => .handled,
         .fail => .fail,
     };
+}
+
+/// Before the backend hears of a player: their login says everything a current
+/// client's does.
+fn completeLogin(event: *const bifrost.Event, _: ?*bifrost.TransferDecision) void {
+    const protocol = host.playerProtocol(event.player) catch return;
+    if (protocol != v419.protocol) return;
+    fillClientData(event.player) catch |err| host.log(.warn, "could not complete a {s} client's login: {t}", .{ v419.minecraft_version, err });
+}
+
+fn fillClientData(player: bifrost.Player) !void {
+    const whole = try v419.completeClientData(allocator, try host.clientData(player));
+    defer allocator.free(whole);
+    try host.setClientData(player, whole);
 }
 
 fn totals() Stats {

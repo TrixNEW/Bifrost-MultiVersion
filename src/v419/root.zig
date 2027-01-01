@@ -6,6 +6,7 @@ pub const tables = @import("tables.zig");
 pub const item = @import("item.zig");
 pub const Palette = @import("palette.zig").Palette;
 pub const standIn = @import("palette.zig").standIn;
+pub const completeClientData = @import("login.zig").complete;
 
 pub const protocol: u32 = 419;
 pub const minecraft_version = "1.16.100";
@@ -84,8 +85,16 @@ pub const Pending = struct {
     breaking_len: u8 = 0,
 
     /// More than a client produces between two inputs, which come every tick
-    pub const max_breaking = 8;
+    pub const max_breaking = 16;
     pub const Breaking = struct { action: i32, x: i32, y: i32, z: i32, face: i32 };
+
+    /// Keeps a step of breaking a block. A client cannot take this many in one
+    /// tick; the rest would only make the input packet grow without bound.
+    pub fn addBreaking(self: *Pending, step: Breaking) void {
+        if (self.breaking_len == self.breaking.len) return;
+        self.breaking[self.breaking_len] = step;
+        self.breaking_len += 1;
+    }
 };
 
 pub const Direction = translate.Direction;
@@ -106,6 +115,7 @@ test {
     _ = rules;
     _ = tables;
     _ = item;
+    _ = @import("login.zig");
     _ = @import("../nbt.zig");
     _ = @import("palette.zig");
 }

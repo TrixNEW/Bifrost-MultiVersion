@@ -171,13 +171,7 @@ pub fn playerAction(c: *Ctx, p: Pipe) Error!void {
         return;
     }
     if (c.session.input_carries_breaking and breakingAction(action)) {
-        const pending = &c.session.pending;
-        // A client cannot break this many blocks in one tick; the rest would
-        // only make the input packet grow without bound
-        if (pending.breaking_len < pending.breaking.len) {
-            pending.breaking[pending.breaking_len] = .{ .action = action, .x = x, .y = y, .z = z, .face = face };
-            pending.breaking_len += 1;
-        }
+        c.session.pending.addBreaking(.{ .action = action, .x = x, .y = y, .z = z, .face = face });
         c.skip = true;
         return;
     }
@@ -324,10 +318,15 @@ pub fn modalFormResponse(_: *Ctx, p: Pipe) Error!void {
     }
 }
 
+const missed_swing_flag = 39;
+
 pub fn levelSoundEvent(c: *Ctx, p: Pipe) Error!void {
     const sound = try p.r.vu32();
     if (sound >= sounds.names.len) return error.Malformed;
     const name = sounds.names[sound];
+    // Hitting nothing is only a sound in 1.16.100; servers look for the flag
+    // a native client sets, and show the swing to others by it
+    if (std.mem.eql(u8, name, "attack.nodamage")) c.session.pending.flags |= 1 << missed_swing_flag;
     try p.w.str(name);
     _ = try p.bytes(12);
     const extra = try p.r.vi32();

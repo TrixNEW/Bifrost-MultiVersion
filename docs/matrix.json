@@ -260,7 +260,7 @@
     { "direction": "serverbound", "id": 21, "name": "UpdateBlock", "class": "semantic", "action": "translate" },
     { "direction": "serverbound", "id": 23, "name": "TickSync", "class": "stateful", "action": "translate", "note": "answered here: the native protocol has no tick exchange", "differs_from_go_multiversion": "go-multiversion leaves the client without an answer" },
     { "direction": "serverbound", "id": 27, "name": "ActorEvent", "class": "semantic", "action": "translate" },
-    { "direction": "serverbound", "id": 30, "name": "InventoryTransaction", "class": "semantic", "action": "translate" },
+    { "direction": "serverbound", "id": 30, "name": "InventoryTransaction", "class": "stateful", "action": "translate", "note": "a broken block is folded into the next input packet where the server wants it there", "differs_from_go_multiversion": "go-multiversion passes the broken block on, and current servers ignore it" },
     { "direction": "serverbound", "id": 31, "name": "MobEquipment", "class": "semantic", "action": "translate" },
     { "direction": "serverbound", "id": 33, "name": "Interact", "class": "structural", "action": "translate" },
     { "direction": "serverbound", "id": 34, "name": "BlockPickRequest", "class": "identical", "action": "pass" },

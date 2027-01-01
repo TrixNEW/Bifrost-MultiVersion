@@ -178,3 +178,43 @@ test "chunks 1.16.100 cannot be given are refused, not forwarded" {
     }
     try std.testing.expectEqual(@as(u64, cases.len), stats.untranslatable);
 }
+
+test "a chunk of single-block sections in two layers fits, and a third layer is left out" {
+    const gpa = std.testing.allocator;
+    for ([_]u8{ 2, 3 }) |layers| {
+        var payload: Builder = .{ .gpa = gpa };
+        defer payload.deinit();
+        for (0..24) |index| {
+            try payload.bytes(&.{ 9, layers, @bitCast(@as(i8, @intCast(index)) - 4) });
+            for (0..layers) |_| try payload.uniform(1);
+        }
+        try payload.uniform(1);
+        for (1..24) |_| try payload.byte(0xff);
+        try payload.byte(0);
+        var packet: Builder = .{ .gpa = gpa };
+        defer packet.deinit();
+        try packet.bytes(&.{ 58, 0, 0, 0, 24, 0, 0, 0 });
+        try packet.vu32(@intCast(payload.list.items.len));
+        try packet.bytes(payload.list.items);
+        try packet.byte(0);
+
+        var sink: support.Sink = try .init(gpa, 1 << 20);
+        defer sink.deinit();
+        const abi_sink = sink.abiSink();
+        const shared: v419.Shared = .{};
+        var session: v419.Session = .init(&shared);
+        var stats: mv.translate.Stats = .{};
+        try std.testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&session, &stats, packet.list.items, &abi_sink));
+        try std.testing.expectEqual(@as(usize, 1), sink.packets.items.len);
+        var r: wire.Reader = .init(sink.bytes(0));
+        try r.skip(3);
+        try std.testing.expectEqual(@as(u32, 16), try r.vu32());
+        try r.skip(1);
+        var in: wire.Reader = .init(try r.str());
+        for (0..16) |_| {
+            try std.testing.expectEqualSlices(u8, &.{ 8, 2 }, try in.take(2));
+            for (0..2) |_| _ = try Read.parse(&in);
+        }
+        try std.testing.expectEqual(@as(usize, 256 + 1), in.remaining());
+    }
+}

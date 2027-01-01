@@ -42,6 +42,11 @@ fn transactionAction(c: *Ctx, p: Pipe, with_ids: bool) Error!?void {
     p.r.* = ahead;
 }
 
+/// Using an item to break a block, and the player action a native client
+/// reports that as.
+const break_block = 2;
+const predict_destroy_block = 26;
+
 pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
     const request = try p.vi32();
     // The native protocol only lists changed slots for a request numbered so
@@ -70,6 +75,18 @@ pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
         // Using an item, on a block or on nothing
         2 => {
             const action = try p.r.vu32();
+            if (action == break_block and c.session.input_carries_breaking) {
+                // Such a server only breaks blocks by the input packet
+                c.session.pending.addBreaking(.{
+                    .action = predict_destroy_block,
+                    .x = try p.r.vi32(),
+                    .y = @bitCast(try p.r.vu32()),
+                    .z = try p.r.vi32(),
+                    .face = try p.r.vi32(),
+                });
+                c.skip = true;
+                return;
+            }
             try p.w.vi32(@bitCast(action));
             try p.w.byte(0);
             try sb.blockPos(p);

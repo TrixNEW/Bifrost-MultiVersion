@@ -519,11 +519,18 @@ fn listEntry(r: *Reader) Error!ListEntry {
     return entry;
 }
 
-fn playerListPart(c: *Ctx, input: []const u8, count: u32, add: bool, capacity: usize) Error!void {
+fn playerListPart(c: *Ctx, input: []const u8, count: u32, add: bool) Error!void {
     var wanted: u32 = 0;
+    // A list with many skins is close to the largest packet there can be, so
+    // no more is asked for than it can need
+    var capacity: usize = 64;
     var r: Reader = .init(input);
     for (0..count) |_| {
-        if ((try listEntry(&r)).add == add) wanted += 1;
+        const start = r.pos;
+        const entry = try listEntry(&r);
+        if (entry.add != add) continue;
+        wanted += 1;
+        capacity += r.pos - start + if (add) entry.skin.slack() else 0;
     }
     if (wanted == 0) return;
     var w = try c.begin(63, capacity);
@@ -554,15 +561,14 @@ fn playerListPart(c: *Ctx, input: []const u8, count: u32, add: bool, capacity: u
 pub fn playerList(c: *Ctx, r: *Reader) Error!void {
     const count = try r.count(18);
     const input = r.rest();
-    const capacity = input.len * 3 + 64;
     if (count == 0) {
         var w = try c.begin(63, 8);
         try w.byte(0);
         try w.vu32(0);
         return c.send(&w);
     }
-    try playerListPart(c, input, count, true, capacity);
-    try playerListPart(c, input, count, false, capacity);
+    try playerListPart(c, input, count, true);
+    try playerListPart(c, input, count, false);
 }
 
 pub fn setScore(c: *Ctx, r: *Reader) Error!void {

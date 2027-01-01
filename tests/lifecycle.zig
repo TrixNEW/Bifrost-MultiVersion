@@ -16,6 +16,10 @@ const FakeHost = struct {
     message: [512]u8 = undefined,
     message_len: usize = 0,
     warnings: u32 = 0,
+    authenticated: ?abi.EventFn = null,
+    protocol: u32 = 419,
+    client_data: [1024]u8 = undefined,
+    client_data_len: usize = 0,
 
     fn of(context: *anyopaque) *FakeHost {
         return @ptrCast(@alignCast(context));
@@ -48,6 +52,30 @@ const FakeHost = struct {
         return .ok;
     }
 
+    fn subscribe(context: *anyopaque, kind: abi.EventKind, callback: ?abi.EventFn, _: ?*anyopaque) callconv(.c) abi.Status {
+        if (kind != .player_authenticated) return .invalid_argument;
+        of(context).authenticated = callback;
+        return .ok;
+    }
+
+    fn playerProtocol(context: *anyopaque, _: abi.Player, out: ?*u32) callconv(.c) abi.Status {
+        out.?.* = of(context).protocol;
+        return .ok;
+    }
+
+    fn clientData(context: *anyopaque, _: abi.Player, out: ?*abi.Str) callconv(.c) abi.Status {
+        const self = of(context);
+        out.?.* = .of(self.client_data[0..self.client_data_len]);
+        return .ok;
+    }
+
+    fn setClientData(context: *anyopaque, _: abi.Player, json: abi.Str) callconv(.c) abi.Status {
+        const self = of(context);
+        self.client_data_len = json.len;
+        @memcpy(self.client_data[0..json.len], json.slice());
+        return .ok;
+    }
+
     /// A host with only what the plugin is known to call: anything else
     /// would crash the test, which is the point.
     fn table(self: *FakeHost) abi.Host {
@@ -60,6 +88,10 @@ const FakeHost = struct {
         host.register_command_info = registerCommandInfo;
         host.register_protocol = registerProtocol;
         host.send_message = sendMessage;
+        host.subscribe = subscribe;
+        host.player_protocol = playerProtocol;
+        host.client_data = clientData;
+        host.set_client_data = setClientData;
         host.revision = abi.api_revision;
         return host;
     }
@@ -119,6 +151,15 @@ test "the plugin loads, serves sessions on every worker and unloads" {
         }
     }
     try std.testing.expect(packets > 2000);
+
+    // Only an older client's login is completed
+    for ([_]u32{ 2259, 419 }) |protocol| {
+        fake.protocol = protocol;
+        fake.client_data_len = 2;
+        @memcpy(fake.client_data[0..2], "{}");
+        fake.authenticated.?(null, &.{ .kind = .player_authenticated, .player = .{ .id = 1 } }, null);
+        try std.testing.expectEqual(protocol == 419, std.mem.indexOf(u8, fake.client_data[0..fake.client_data_len], "\"TrustedSkin\":false") != null);
+    }
 
     for (states) |state| adapter.close.?(adapter.user, state);
     fake.command.?(null, &.{ .worker = 0, .player = .{ .id = 1 }, .name = .of("multiversion"), .args = .{} });

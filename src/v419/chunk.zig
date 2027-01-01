@@ -85,6 +85,11 @@ const Storage = struct {
     }
 };
 
+/// Blocks, and the water some of them stand in.
+const shown_layers = 2;
+/// At most what `writeUniform` writes: a header, the indices and a palette of one.
+const uniform_bytes = 1 + cells / 8 + 1 + 5;
+
 /// A layer of one block, in the narrowest form 1.16.100 reads.
 fn writeUniform(w: *Writer, block: u32) Error!void {
     try w.byte(1 << 1 | 1);
@@ -144,7 +149,7 @@ pub fn levelChunk(c: *Ctx, r: *Reader) Error!void {
     if (cached or hashes != 0) return error.Unsupported;
     var in: Reader = .init(try r.str());
 
-    var w = try c.begin(58, in.data.len + old_sections * 600 + 1024);
+    var w = try c.begin(58, in.data.len + old_sections * shown_layers * uniform_bytes + 1024);
     try w.vi32(x);
     try w.vi32(z);
     const count_at = w.pos;
@@ -168,12 +173,12 @@ pub fn levelChunk(c: *Ctx, r: *Reader) Error!void {
             while (next < height) : (next += 1) try writeEmptySection(&w);
             next = height + 1;
             try w.byte(8);
-            try w.byte(layers);
+            try w.byte(@min(layers, shown_layers));
         }
-        for (0..layers) |_| {
+        for (0..layers) |layer| {
             const header = in.pos;
             var storage: Storage = try .read(&in);
-            if (!shown) continue;
+            if (!shown or layer >= shown_layers) continue;
             if (storage.bits == 0) {
                 try writeUniform(&w, c.session.blockToOld(@bitCast(try storage.palette.vi32())));
                 continue;

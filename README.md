@@ -24,7 +24,8 @@ through the [list of things to try](docs/validation.md) with a real 1.16.100 cli
 4. Optionally copy [MultiVersion.toml](MultiVersion.toml) into `plugins/` and change it.
 
 Bifrost logs `Minecraft 1.16.100 (protocol 419) clients can join`. Logins are verified as Bifrost verifies all others:
-1.16.100 players need a login signed by Mojang.
+1.16.100 players need a login signed by Mojang. The fields that current servers insist on in a login
+and 1.16.100 does not send are added at their neutral value.
 
 ## Watching it
 

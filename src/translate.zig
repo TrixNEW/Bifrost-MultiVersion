@@ -57,6 +57,10 @@ pub const Stats = struct {
     }
 };
 
+/// The largest packet Bifrost takes. A large one is not refused for the room
+/// it might have needed.
+const max_packet = (2 << 20) - 5;
+
 pub const Out = struct {
     sink: *const abi.PacketSink,
 
@@ -149,7 +153,7 @@ pub fn Rules(comptime Session: type) type {
                     return .handled;
                 },
                 .rewrite => |rewrite| {
-                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, bytes.len + bytes.len / 2 + rewrite.slack) catch return bad(stats, direction, policy);
+                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, @max(bytes.len, @min(bytes.len + bytes.len / 2 + rewrite.slack, max_packet))) catch return bad(stats, direction, policy);
                     rewrite.body(&ctx, .{ .r = &r, .w = &w }) catch return bad(stats, direction, policy);
                     if (ctx.skip) {
                         stats.dropped += 1;

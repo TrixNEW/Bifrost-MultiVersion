@@ -243,6 +243,10 @@ test "a 1.16.100 client joins, plays and changes servers beside a native player"
     defer client.leave();
     try std.testing.expectEqual(1, rig.stats().adapted_sessions);
 
+    // The server was given a login as complete as a current client's
+    const client_data = rig.running.proxy.links.get(2).?.managed.?.client_data.?;
+    for ([_][]const u8{ "\"SkinId\":\"old\"", "\"TrustedSkin\":false", "\"MemoryTier\":0" }) |field| try std.testing.expect(std.mem.indexOf(u8, client_data, field) != null);
+
     // The join the client saw is a 1.16.100 one
     const start = client.find(Id.start_game).?;
     try std.testing.expect(std.mem.indexOf(u8, start, "\x081.16.100") != null);
