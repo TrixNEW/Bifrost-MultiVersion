@@ -154,7 +154,7 @@ fn expectChunk(hashed: bool) !void {
     const abi_sink = sink.abiSink();
     const shared: v419.Shared = .{};
     var session: v419.Session = .init(&shared);
-    if (hashed) session.blocks = .hashed;
+    session.blocks.hashed = hashed;
     var stats: mv.translate.Stats = .{};
     try std.testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&session, &stats, packet.list.items, &abi_sink));
     try std.testing.expectEqual(@as(usize, 1), sink.packets.items.len);

@@ -34,7 +34,14 @@ var open_sessions: std.atomic.Value(u32) = .init(0);
 pub fn init(api: bifrost.Host) !void {
     host = api;
     try loadConfig();
-    shared = .{ .policy = config.on_untranslatable, .raw_block_entities = config.raw_block_entities };
+    shared = .{
+        .policy = config.on_untranslatable,
+        .raw_block_entities = config.raw_block_entities,
+        .custom_block = v419.standIn(config.custom_block.slice()) orelse {
+            host.log(.err, "{s}: custom_block names no block: {s}", .{ mv.config.path, config.custom_block.slice() });
+            return error.Failed;
+        },
+    };
     workers = try allocator.alloc(Worker, @max(host.workerCount(), 1));
     @memset(workers, .{});
     errdefer deinit();
@@ -144,7 +151,7 @@ fn totals() Stats {
 fn report(command: *const bifrost.Command) void {
     const sum = totals();
     var buffer: [512]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, "MultiVersion: {d} sessions open, {d} opened, {d} closed. Packets: {d} unchanged, {d} translated, {d} dropped, {d} unknown, {d} untranslatable, {d} malformed. {d} stand-ins shown, {d} item list mismatches.", .{
+    const text = std.fmt.bufPrint(&buffer, "MultiVersion: {d} sessions open, {d} opened, {d} closed. Packets: {d} unchanged, {d} translated, {d} dropped, {d} unknown, {d} untranslatable, {d} malformed. {d} stand-ins shown, {d} registry mismatches.", .{
         open_sessions.load(.monotonic), sum.sessions_opened, sum.sessions_closed,
         sum.passed,                     sum.translated,      sum.dropped,
         sum.unknown,                    sum.untranslatable,  sum.malformed,

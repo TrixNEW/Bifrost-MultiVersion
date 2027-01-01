@@ -4,6 +4,7 @@ const std = @import("std");
 const wire = @import("../wire.zig");
 const root = @import("root.zig");
 const tables = @import("tables.zig");
+const palette = @import("palette.zig");
 const cb = @import("clientbound.zig");
 const Ctx = root.R.Ctx;
 const Pipe = wire.Pipe;
@@ -28,7 +29,7 @@ const movement_server_with_rewind = 2;
 pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     var w = try c.begin(11, r.remaining() + tables.items.start_game_table.len + 64);
     const p: Pipe = .{ .r = r, .w = &w };
-    _ = try p.vi64();
+    c.session.own_id = try p.vi64();
     _ = try p.vu64();
     _ = try p.vi32();
     _ = try p.bytes(20);
@@ -86,12 +87,17 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     _ = try p.bytes(8);
     _ = try p.vi32();
     // The client has its own block table, and would take entries here as
-    // additions to it. The backend's additions are blocks it cannot show.
-    var custom_blocks: u32 = 0;
+    // additions to it. The backend's additions are blocks it cannot show, but
+    // they move the numbers of those it can.
+    const blocks = &c.session.blocks;
+    blocks.gap_count = 0;
+    var certain = true;
     for (0..try r.count(2)) |_| {
-        _ = try r.str();
-        try r.skipNbt();
-        custom_blocks += 1;
+        const name = try r.str();
+        try blocks.add(name, try palette.stateCount(r) orelse blk: {
+            certain = false;
+            break :blk 1;
+        });
     }
     try w.vu32(0);
     try w.raw(tables.items.start_game_table);
@@ -100,8 +106,8 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     _ = try r.str();
     try r.skipNbt();
     try r.skip(8 + 16 + 1);
-    c.session.blocks = if (try r.boolean()) .hashed else .sequential;
-    c.session.custom_blocks = custom_blocks;
+    blocks.hashed = try r.boolean();
+    if (!certain and !blocks.hashed) c.stats.registry_mismatches += 1;
     try c.send(&w);
 }
 

@@ -134,6 +134,22 @@ fn inputFlag(action: i32) ?u6 {
     };
 }
 
+/// The client's own settings, which it sends to start or stop flying. The
+/// native client puts that in its input packet, and the rest is the server's
+/// to decide.
+pub fn adventureSettings(c: *Ctx, p: Pipe) Error!void {
+    const flying = try p.r.vu32() & cb.flying_flag != 0;
+    for (0..4) |_| _ = try p.r.vu32();
+    try p.r.skip(8);
+    c.skip = true;
+    if (flying == c.session.flying) return;
+    c.session.flying = flying;
+    const start = 1 << 42;
+    const stop = 1 << 43;
+    const pending = &c.session.pending.flags;
+    pending.* = pending.* & ~@as(u64, start | stop) | @as(u64, if (flying) start else stop);
+}
+
 /// Whether an action is a step of breaking a block.
 fn breakingAction(action: i32) bool {
     return switch (action) {

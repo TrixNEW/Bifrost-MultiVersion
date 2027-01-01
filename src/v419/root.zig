@@ -4,6 +4,8 @@ const abi = @import("bifrost_plugin").abi;
 const translate = @import("../translate.zig");
 pub const tables = @import("tables.zig");
 pub const item = @import("item.zig");
+pub const Palette = @import("palette.zig").Palette;
+pub const standIn = @import("palette.zig").standIn;
 
 pub const protocol: u32 = 419;
 pub const minecraft_version = "1.16.100";
@@ -13,6 +15,8 @@ pub const flags: abi.ProtocolFlags = .{ .login_first = true, .legacy_chain = tru
 /// What every session of this version shares. Read-only once the plugin is up.
 pub const Shared = struct {
     policy: translate.Policy = .drop,
+    /// What one of the backend's own blocks looks like to the client
+    custom_block: u16 = tables.blocks.old_air,
     /// Whether block entities reach the client as the backend sent them,
     /// rather than without the items they hold
     raw_block_entities: bool = false,
@@ -22,9 +26,7 @@ pub const Shared = struct {
 pub const Session = struct {
     shared: *const Shared,
     /// How the backend numbers block states
-    blocks: BlockSpace = .sequential,
-    /// How many blocks of its own the backend registered
-    custom_blocks: u32 = 0,
+    blocks: Palette = .{},
     /// Whether the backend numbers items as the tables do. Where it does not,
     /// no item can be told from another, and none is shown or accepted.
     items_stock: bool = true,
@@ -34,6 +36,10 @@ pub const Session = struct {
     /// What the client did since its last input packet that a native client
     /// reports inside that packet
     pending: Pending = .{},
+    /// The player's unique ID, and whether they were last said to be flying,
+    /// by themselves or by the backend
+    own_id: i64 = 0,
+    flying: bool = false,
     /// The container the backend last opened, which a native client names
     /// again when it closes it
     window: u8 = 0,
@@ -46,7 +52,7 @@ pub const Session = struct {
     /// The 1.16.100 runtime ID for one of the backend's, and whether it is a
     /// stand-in for a block 1.16.100 cannot show.
     pub fn blockToOld(self: *const Session, id: u32) u16 {
-        const stock = self.blocks.toStock(id) orelse return tables.blocks.old_air;
+        const stock = self.blocks.toStock(id) orelse return self.shared.custom_block;
         return tables.blocks.toOld(stock) orelse tables.blocks.old_air;
     }
 
@@ -57,7 +63,8 @@ pub const Session = struct {
 
     pub fn itemToOld(self: *const Session, id: i32, meta: u32, block: i32) ?tables.items.Old {
         if (!self.items_stock) return null;
-        if (block > 0) return tables.items.blockToOld(self.blocks.toStock(@intCast(block)) orelse return null);
+        // A hashed block ID may have its top bit set
+        if (block != 0) return tables.items.blockToOld(self.blocks.toStock(@bitCast(block)) orelse return null);
         return tables.items.toOld(id, meta);
     }
 
@@ -81,30 +88,6 @@ pub const Pending = struct {
     pub const Breaking = struct { action: i32, x: i32, y: i32, z: i32, face: i32 };
 };
 
-/// How a backend's block runtime IDs relate to the stock ones the tables use.
-pub const BlockSpace = union(enum) {
-    /// Stock states in their usual order
-    sequential,
-    /// Network hashes of the states
-    hashed,
-
-    pub fn toStock(self: BlockSpace, id: u32) ?u32 {
-        return switch (self) {
-            .sequential => if (id < tables.blocks.native_count) id else null,
-            .hashed => tables.blocks.byHash(id),
-        };
-    }
-
-    pub fn fromStock(self: BlockSpace, stock: u32) u32 {
-        return switch (self) {
-            .sequential => stock,
-            .hashed => tables.blocks.hash(stock),
-        };
-    }
-};
-
-
-
 pub const Direction = translate.Direction;
 pub const R = translate.Rules(Session);
 pub const rules = @import("rules.zig");
@@ -124,4 +107,19 @@ test {
     _ = tables;
     _ = item;
     _ = @import("../nbt.zig");
+    _ = @import("palette.zig");
+}
+
+test "block items keep their block when it travels as a hash" {
+    const shared: Shared = .{};
+    var session: Session = .init(&shared);
+    session.blocks.hashed = true;
+    var high: u32 = 0;
+    for (0..tables.blocks.native_count) |index| {
+        const stock: u32 = @intCast(index);
+        const hash: i32 = @bitCast(tables.blocks.hash(stock));
+        if (hash < 0) high += 1;
+        try std.testing.expectEqual(tables.items.blockToOld(stock), session.itemToOld(1, 0, hash));
+    }
+    try std.testing.expect(high > 1000);
 }

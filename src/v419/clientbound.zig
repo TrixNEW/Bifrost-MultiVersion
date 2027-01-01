@@ -828,7 +828,7 @@ pub const Abilities = struct {
             if (values & Ability.may_fly != 0) flags |= 0x40;
             if (values & Ability.no_clip != 0) flags |= 0x80;
             if (values & Ability.world_builder != 0) flags |= 0x100;
-            if (values & Ability.flying != 0) flags |= 0x200;
+            if (values & Ability.flying != 0) flags |= flying_flag;
             if (values & Ability.muted != 0) flags |= 0x400;
             if (values & (Ability.build | Ability.mine) == Ability.build | Ability.mine) actions |= 1 << 0;
             // The next six abilities and their 1.16.100 permissions are in the same order
@@ -847,8 +847,12 @@ pub const Abilities = struct {
     }
 };
 
-pub fn updateAbilities(_: *Ctx, p: Pipe) Error!void {
+/// Set in the adventure settings of a player who is flying
+pub const flying_flag = 0x200;
+
+pub fn updateAbilities(c: *Ctx, p: Pipe) Error!void {
     const abilities = try Abilities.read(p.r);
+    if (std.mem.readInt(i64, abilities.player[0..8], .little) == c.session.own_id) c.session.flying = abilities.flags & flying_flag != 0;
     // Automatic jumping is the player's own setting, which this flag must not
     // switch off
     try abilities.write(p.w, 0x20);

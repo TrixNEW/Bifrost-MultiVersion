@@ -45,8 +45,9 @@ pub const Stats = struct {
     malformed: u64 = 0,
     /// Blocks, items and similar shown as a stand-in
     fallbacks: u64 = 0,
-    /// Backends whose item numbers differ from the ones this build knows, so
-    /// that the session shows no items
+    /// Joins to a backend whose item numbers differ from the ones this build
+    /// knows, so that the session shows no items, or with a block whose states
+    /// it cannot count, so that blocks may look wrong
     registry_mismatches: u64 = 0,
     sessions_opened: u64 = 0,
     sessions_closed: u64 = 0,
