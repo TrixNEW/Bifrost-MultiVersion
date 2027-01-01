@@ -220,7 +220,7 @@ test "a 1.16.100 client joins, plays and changes servers beside a native player"
     try loaded.init();
     defer loaded.deinit();
     var versions: [7]u8 = undefined;
-    try std.testing.expectEqualSlices(u8, &.{10}, loaded.plugins.raknetVersions(&versions));
+    try std.testing.expectEqualSlices(u8, &.{10}, try loaded.plugins.raknetVersions(&versions));
 
     var rig: Rig = undefined;
     try rig.start(.{ .player_over = .raknet, .plugins = &loaded.plugins });

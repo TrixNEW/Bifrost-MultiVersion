@@ -8,8 +8,8 @@ Native protocol 2259 (1.26.70) and protocol 419 (1.16.100) only.
 
 ## Where things are
 
-- Bedwire: branch `claude/project-thread-53bigg`, commit 0a0c41c (CFB8, fixed pack response, previous Mojang root).
-- Bifrost: same branch name, commit e25e977 (protocol adapter interface, API revision 11).
+- Bifrost: integration verified at 1462d7a with plugin API revision 11.
+- Bedwire: Bifrost pins a015c5f, which supports the legacy login and pack response.
 - Reference: go-multiversion eec5cc8 with gophertunnel 6235b3f, driven by `tools/oracle`.
 
 ## Loop
