@@ -152,9 +152,9 @@ fn report(command: *const bifrost.Command) void {
     const sum = totals();
     var buffer: [512]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "MultiVersion: {d} sessions open, {d} opened, {d} closed. Packets: {d} unchanged, {d} translated, {d} dropped, {d} unknown, {d} untranslatable, {d} malformed. {d} stand-ins shown, {d} registry mismatches.", .{
-        open_sessions.load(.monotonic), sum.sessions_opened, sum.sessions_closed,
-        sum.passed,                     sum.translated,      sum.dropped,
-        sum.unknown,                    sum.untranslatable,  sum.malformed,
+        open_sessions.load(.monotonic), sum.sessions_opened,     sum.sessions_closed,
+        sum.passed,                     sum.translated,          sum.dropped,
+        sum.unknown,                    sum.untranslatable,      sum.malformed,
         sum.fallbacks,                  sum.registry_mismatches,
     }) catch return;
     host.message(command.player, text) catch host.log(.info, "{s}", .{text});

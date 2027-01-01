@@ -74,8 +74,8 @@ pub fn down(s: *const root.Session, r: *Reader, w: *Writer, variant: Variant) Er
     for (0..try r.count(4)) |_| {
         const key = try r.vu32();
         const selector = try r.vu32();
-        if (selector > @intFromEnum(Kind.vec3) or try r.byte() != selector) return error.Malformed;
-        const kind: Kind = @enumFromInt(selector);
+        if (selector > @backingInt(Kind.vec3) or try r.byte() != selector) return error.Malformed;
+        const kind: Kind = @fromBackingInt(@intCast(selector));
         const start = r.pos;
         if ((key == flags_key or key == more_flags_key) and kind == .long) {
             const word: u64 = @bitCast(try r.vi64());
@@ -101,16 +101,16 @@ pub fn down(s: *const root.Session, r: *Reader, w: *Writer, variant: Variant) Er
     for (values, 0..) |value, key| {
         if (key == flags_key and any_flags) {
             try w.vu32(flags_key);
-            try w.vu32(@intFromEnum(Kind.long));
+            try w.vu32(@backingInt(Kind.long));
             try w.vi64(@bitCast(flags[0]));
         } else if (key == more_flags_key - 1 and second_sent) {
             try w.vu32(more_flags_key - 1);
-            try w.vu32(@intFromEnum(Kind.long));
+            try w.vu32(@backingInt(Kind.long));
             try w.vi64(@bitCast(flags[1]));
         }
         if (value.len == 0) continue;
         try w.vu32(@intCast(key));
-        try w.vu32(@intFromEnum(kinds[key]));
+        try w.vu32(@backingInt(kinds[key]));
         if (key == variant_key and variant == .falling_block and kinds[key] == .int) {
             // A falling block's variant is the block that falls
             var at: Reader = .init(value);
@@ -154,8 +154,8 @@ fn skipMetadata(r: *Reader) Error!void {
     for (0..try r.count(4)) |_| {
         _ = try r.vu32();
         const selector = try r.vu32();
-        if (selector > @intFromEnum(Kind.vec3) or try r.byte() != selector) return error.Malformed;
-        try skipValue(r, @enumFromInt(selector));
+        if (selector > @backingInt(Kind.vec3) or try r.byte() != selector) return error.Malformed;
+        try skipValue(r, @fromBackingInt(@intCast(selector)));
     }
 }
 

@@ -396,8 +396,8 @@ pub fn bossEvent(c: *Ctx, p: Pipe) Error!void {
 }
 
 pub const command_origins = [_][]const u8{
-    "player",    "commandblock", "minecartcommandblock", "devconsole",  "test",        "automationplayer",         "clientautomation", "dedicatedserver",
-    "entity",    "virtual",      "gameargument",         "entityserver", "precompiled", "gamedirectorentityserver", "scripting",        "executecontext",
+    "player", "commandblock", "minecartcommandblock", "devconsole",   "test",        "automationplayer",         "clientautomation", "dedicatedserver",
+    "entity", "virtual",      "gameargument",         "entityserver", "precompiled", "gamedirectorentityserver", "scripting",        "executecontext",
 };
 const command_output_types = [_][]const u8{ "none", "lastoutput", "silent", "alloutput", "dataset" };
 

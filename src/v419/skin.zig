@@ -8,11 +8,11 @@ const Writer = wire.Writer;
 const Error = wire.Error;
 
 const piece_types = [_][]const u8{
-    "unsupported",       "persona_skeleton",  "persona_body",      "persona_skin",           "persona_bottom",       "persona_feet",
-    "persona_dress",     "persona_top",       "persona_high_pants", "persona_hands",          "persona_outerwear",    "persona_facial_hair",
-    "persona_mouth",     "persona_eyes",      "persona_hair",      "persona_hood",           "persona_back",         "persona_face_accessory",
-    "persona_head",      "persona_legs",      "persona_left_leg",  "persona_right_leg",      "persona_arms",         "persona_left_arm",
-    "persona_right_arm", "persona_capes",     "persona_classic_skin", "persona_emote",       "unsupported",
+    "unsupported",       "persona_skeleton", "persona_body",         "persona_skin",      "persona_bottom",    "persona_feet",
+    "persona_dress",     "persona_top",      "persona_high_pants",   "persona_hands",     "persona_outerwear", "persona_facial_hair",
+    "persona_mouth",     "persona_eyes",     "persona_hair",         "persona_hood",      "persona_back",      "persona_face_accessory",
+    "persona_head",      "persona_legs",     "persona_left_leg",     "persona_right_leg", "persona_arms",      "persona_left_arm",
+    "persona_right_arm", "persona_capes",    "persona_classic_skin", "persona_emote",     "unsupported",
 };
 
 /// Tint names the native protocol shortened, next to the name 1.16.100 uses.

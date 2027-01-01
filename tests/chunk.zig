@@ -8,55 +8,7 @@ const v419 = mv.v419;
 const wire = mv.wire;
 const blocks = v419.tables.blocks;
 
-const Builder = struct {
-    list: std.ArrayList(u8) = .empty,
-    gpa: std.mem.Allocator,
-
-    fn deinit(self: *Builder) void {
-        self.list.deinit(self.gpa);
-    }
-
-    fn bytes(self: *Builder, data: []const u8) !void {
-        try self.list.appendSlice(self.gpa, data);
-    }
-
-    fn byte(self: *Builder, value: u8) !void {
-        try self.list.append(self.gpa, value);
-    }
-
-    fn vi32(self: *Builder, value: i32) !void {
-        var buf: [5]u8 = undefined;
-        var w: wire.Writer = .init(&buf);
-        try w.vi32(value);
-        try self.bytes(w.written());
-    }
-
-    fn vu32(self: *Builder, value: u32) !void {
-        var buf: [5]u8 = undefined;
-        var w: wire.Writer = .init(&buf);
-        try w.vu32(value);
-        try self.bytes(w.written());
-    }
-
-    /// A storage where every cell holds the same value.
-    fn uniform(self: *Builder, value: i32) !void {
-        try self.byte(1);
-        try self.vi32(value);
-    }
-
-    /// A storage of `bits` wide indices into `palette`, all zero but `set`.
-    fn paletted(self: *Builder, bits: u5, palette: []const i32, set: []const struct { u32, u32 }) !void {
-        const per_word = 32 / @as(u32, bits);
-        const words = try self.gpa.alloc(u32, (4096 + per_word - 1) / per_word);
-        defer self.gpa.free(words);
-        @memset(words, 0);
-        for (set) |entry| words[entry[0] / per_word] |= entry[1] << @intCast(entry[0] % per_word * bits);
-        try self.byte(@as(u8, bits) << 1 | 1);
-        for (words) |word| try self.bytes(&std.mem.toBytes(std.mem.nativeToLittle(u32, word)));
-        try self.vi32(@intCast(palette.len));
-        for (palette) |value| try self.vi32(value);
-    }
-};
+const Builder = support.ChunkBuilder;
 
 /// One storage of a 1.16.100 chunk, read back.
 const Read = struct {

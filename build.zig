@@ -68,6 +68,13 @@ pub fn build(b: *std.Build) void {
             .{ .name = "bifrost_plugin", .module = sdk },
             .{ .name = "multiversion", .module = core },
             .{ .name = "options", .module = options.createModule() },
+            .{ .name = "support", .module = b.createModule(.{
+                .root_source_file = b.path("tests/support.zig"),
+                .imports = &.{
+                    .{ .name = "bifrost_plugin", .module = sdk },
+                    .{ .name = "multiversion", .module = core },
+                },
+            }) },
         },
     }) });
     const run_bench = b.addRunArtifact(bench);

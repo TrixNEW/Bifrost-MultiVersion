@@ -29,7 +29,8 @@ pub fn main(init: std.process.Init) !void {
         for (side[1], 0..) |maybe, id| {
             const rule = maybe orelse continue;
             try w.print("{s}\n    {{ \"direction\": \"{s}\", \"id\": {d}, \"name\": \"{s}\", \"class\": \"{t}\", \"action\": \"{s}\"", .{
-                if (first) "" else ",", side[0], id, rule.name, rule.class, switch (rule.action) {
+                if (first) "" else ",", side[0], id, rule.name, rule.class,
+                switch (rule.action) {
                     .pass => "pass",
                     .drop => "drop",
                     .rewrite, .custom => "translate",

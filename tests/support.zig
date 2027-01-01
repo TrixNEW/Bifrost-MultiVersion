@@ -1,5 +1,6 @@
 const std = @import("std");
 const abi = @import("bifrost_plugin").abi;
+const wire = @import("multiversion").wire;
 
 /// Stands in for the host: keeps what a translation commits.
 pub const Sink = struct {
@@ -95,3 +96,56 @@ pub const Fixture = struct {
     }
 };
 
+/// Puts together a chunk in the native form.
+pub const ChunkBuilder = struct {
+    /// Where in a section, and which palette entry
+    pub const Cell = struct { u32, u32 };
+
+    list: std.ArrayList(u8) = .empty,
+    gpa: std.mem.Allocator,
+
+    pub fn deinit(self: *ChunkBuilder) void {
+        self.list.deinit(self.gpa);
+    }
+
+    pub fn bytes(self: *ChunkBuilder, data: []const u8) !void {
+        try self.list.appendSlice(self.gpa, data);
+    }
+
+    pub fn byte(self: *ChunkBuilder, value: u8) !void {
+        try self.list.append(self.gpa, value);
+    }
+
+    pub fn vi32(self: *ChunkBuilder, value: i32) !void {
+        var buf: [5]u8 = undefined;
+        var w: wire.Writer = .init(&buf);
+        try w.vi32(value);
+        try self.bytes(w.written());
+    }
+
+    pub fn vu32(self: *ChunkBuilder, value: u32) !void {
+        var buf: [5]u8 = undefined;
+        var w: wire.Writer = .init(&buf);
+        try w.vu32(value);
+        try self.bytes(w.written());
+    }
+
+    /// A storage where every cell holds the same value.
+    pub fn uniform(self: *ChunkBuilder, value: i32) !void {
+        try self.byte(1);
+        try self.vi32(value);
+    }
+
+    /// A storage of `bits` wide indices into `palette`, all zero but `set`.
+    pub fn paletted(self: *ChunkBuilder, bits: u5, palette: []const i32, set: []const Cell) !void {
+        const per_word = 32 / @as(u32, bits);
+        const words = try self.gpa.alloc(u32, (4096 + per_word - 1) / per_word);
+        defer self.gpa.free(words);
+        @memset(words, 0);
+        for (set) |entry| words[entry[0] / per_word] |= entry[1] << @intCast(entry[0] % per_word * bits);
+        try self.byte(@as(u8, bits) << 1 | 1);
+        for (words) |word| try self.bytes(&std.mem.toBytes(std.mem.nativeToLittle(u32, word)));
+        try self.vi32(@intCast(palette.len));
+        for (palette) |value| try self.vi32(value);
+    }
+};
