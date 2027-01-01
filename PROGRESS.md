@@ -20,9 +20,8 @@ Native protocol 2259 (1.26.70) and protocol 419 (1.16.100) only.
 
 ## State
 
-- [x] Frame: wire cursors, rule tables, fixture comparison
-- [ ] Clientbound packets
-- [ ] Serverbound packets
-- [ ] Blocks, items, chunks
-- [ ] Plugin entry, config, counters
-- [ ] Benchmarks, matrix, guide
+- [x] Every packet in both directions; all match the reference or say why not (docs/matrix.json)
+- [x] Blocks, items, chunks; hashed block IDs; servers with their own blocks
+- [x] Plugin entry, config, counters
+- [x] Comparison, damaged input, lifecycle and proxy tests; benchmarks; guide
+- [ ] A real 1.16.100 client (docs/validation.md)

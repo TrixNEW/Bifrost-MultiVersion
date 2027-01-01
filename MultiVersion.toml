@@ -1,0 +1,22 @@
+# Settings of the MultiVersion plugin. Goes into Bifrost's plugins folder.
+# Every line is optional; these are the defaults. Read when Bifrost starts.
+
+# Older protocols that may join. 419 is Minecraft 1.16.100.
+protocols = [419]
+
+# When the server sends a packet that cannot be translated: "drop" leaves it
+# out, "disconnect" ends that player's session.
+on_untranslatable = "drop"
+
+# The block shown for blocks the server added itself.
+custom_block = "minecraft:air"
+
+# Send the contents of chests, signs and the like exactly as the server does.
+# They may hold items 1.16.100 does not know, so leave this off.
+raw_block_entities = false
+
+# Players of older versions at once, 0 for no limit besides Bifrost's own.
+max_sessions = 0
+
+# Log the number of a packet that could not be translated, never its contents.
+log_failures = true

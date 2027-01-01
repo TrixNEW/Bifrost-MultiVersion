@@ -126,3 +126,10 @@ test "the plugin loads, serves sessions on every worker and unloads" {
     try std.testing.expect(std.mem.startsWith(u8, report, "MultiVersion: 0 sessions open, 6 opened, 6 closed."));
     loaded.shutdown.?(loaded.state);
 }
+
+test "the sample settings file holds the defaults" {
+    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, options.sample_config, std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(text);
+    var failure: mv.config.Failure = .{};
+    try std.testing.expectEqual(mv.config.Config{}, try mv.config.parse(text, &failure));
+}

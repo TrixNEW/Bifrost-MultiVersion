@@ -34,6 +34,7 @@ pub fn build(b: *std.Build) void {
     options.addOption(u32, "only", only);
     options.addOption(usize, "fuzz_rounds", b.option(usize, "fuzz-rounds", "Changed copies of each fixture to try") orelse 16);
     options.addOption([]const u8, "fixtures", b.root.joinString(b.allocator, "fixtures") catch @panic("out of memory"));
+    options.addOption([]const u8, "sample_config", b.root.joinString(b.allocator, "MultiVersion.toml") catch @panic("out of memory"));
 
     const unit = b.addTest(.{ .root_module = core, .filters = filters });
     const suite = b.addTest(.{ .root_module = b.createModule(.{
