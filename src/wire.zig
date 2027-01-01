@@ -73,24 +73,28 @@ pub const Reader = struct {
 
     pub fn vu32(self: *Reader) Error!u32 {
         var value: u32 = 0;
-        var shift: u6 = 0;
-        while (shift < 35) : (shift += 7) {
+        var shift: u5 = 0;
+        while (shift < 28) : (shift += 7) {
             const b = try self.byte();
-            value |= @truncate(@as(u64, b & 0x7f) << shift);
+            value |= @as(u32, b & 0x7f) << shift;
             if (b & 0x80 == 0) return value;
         }
-        return error.Malformed;
+        const last = try self.byte();
+        if (last > 0x0f) return error.Malformed;
+        return value | @as(u32, last) << 28;
     }
 
     pub fn vu64(self: *Reader) Error!u64 {
         var value: u64 = 0;
-        var shift: u7 = 0;
-        while (shift < 70) : (shift += 7) {
+        var shift: u6 = 0;
+        while (shift < 63) : (shift += 7) {
             const b = try self.byte();
-            value |= @truncate(@as(u128, b & 0x7f) << shift);
+            value |= @as(u64, b & 0x7f) << shift;
             if (b & 0x80 == 0) return value;
         }
-        return error.Malformed;
+        const last = try self.byte();
+        if (last > 1) return error.Malformed;
+        return value | @as(u64, last) << 63;
     }
 
     pub fn vi32(self: *Reader) Error!i32 {
@@ -392,6 +396,10 @@ test "variable-length integers round trip at their edges" {
 test "overlong and truncated input is refused" {
     var r: Reader = .init(&.{ 0x80, 0x80, 0x80, 0x80, 0x80, 0x01 });
     try testing.expectError(error.Malformed, r.vu32());
+    r = .init(&.{ 0x80, 0x80, 0x80, 0x80, 0x10 });
+    try testing.expectError(error.Malformed, r.vu32());
+    r = .init(&.{ 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2 });
+    try testing.expectError(error.Malformed, r.vu64());
     r = .init(&.{0x80});
     try testing.expectError(error.Malformed, r.vu32());
     r = .init(&.{ 0x05, 'a' });

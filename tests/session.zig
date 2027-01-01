@@ -134,14 +134,66 @@ test "a block broken by using an item is broken by the next input" {
     try testing.expect((try Use.send(&play, 0)).len != 0);
     try testing.expectEqualStrings("", try play.action(0));
     try testing.expectEqualStrings("", try Use.send(&play, 2));
+    try testing.expectEqualStrings("", try play.action(2));
     try testing.expectEqual(@as(u64, 1 << 35), try play.input(0));
-    // Both steps, in order, with their block: what follows the fixed fields
-    var steps: [32]u8 = undefined;
-    var w: wire.Writer = .init(&steps);
-    try w.boolean(true);
-    try w.vu32(2);
-    for ([_]i32{ 0, 26 }) |step| for ([_]i32{ step, 3, 64, -3, 1 }) |value| try w.vi32(value);
-    try testing.expect(std.mem.indexOf(u8, play.sink.bytes(0), w.written()) != null);
+
+    // Read the complete block-action list and the fields following it in
+    // the native layout. StopDestroyBlock carries a position and face too.
+    var r: wire.Reader = .init(play.sink.bytes(0));
+    _ = try r.header();
+    try r.skip(32);
+    try testing.expectEqual(@as(u32, 1), try r.vu32());
+    try testing.expectEqual(@as(i32, 35), try r.vi32());
+    try r.skip(3 + 8 + 1 + 12);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 1 }, try r.take(3));
+    try testing.expectEqual(@as(u32, 3), try r.vu32());
+    for ([_]i32{ 0, 26, 2 }) |step| {
+        for ([_]i32{ step, 3, 64, -3, 1 }) |value| try testing.expectEqual(value, try r.vi32());
+    }
+    try testing.expectEqualSlices(u8, &@as([30]u8, @splat(0)), r.rest());
+}
+
+test "a dimension change clears pending actions and a failed change ends the session" {
+    var play: Play = try .init();
+    defer play.sink.deinit();
+    play.session.input_carries_breaking = true;
+    _ = try play.action(0);
+    _ = try play.action(9);
+    const abi_sink = play.sink.abiSink();
+    const change = [_]u8{ 61, 2 } ++ @as([13]u8, @splat(0));
+    try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&play.session, &play.stats, &change, &abi_sink));
+    try testing.expectEqual(@as(u64, 0), try play.input(0));
+    try testing.expectEqual(mv.translate.Result.fail, v419.fromBackend(&play.session, &play.stats, change[0..5], &abi_sink));
+}
+
+test "a split score update keeps wire order and aborts if only part fits" {
+    var play: Play = try .init();
+    defer play.sink.deinit();
+    const abi_sink = play.sink.abiSink();
+    // Native remove then update of score 1. The second entry must win.
+    const score = &.{ 108, 2, 0, 0, 2, 1, 1, 'a', 3, 0, 2, 1, 'a', 42, 0, 0, 0, 1, 'b' };
+    try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&play.session, &play.stats, score, &abi_sink));
+    try testing.expectEqual(@as(usize, 2), play.sink.packets.items.len);
+    try testing.expectEqualSlices(u8, &.{ 108, 1, 1, 2, 1, 'a', 0, 0, 0, 0 }, play.sink.bytes(0));
+    try testing.expectEqualSlices(u8, &.{ 108, 0, 1, 2, 1, 'a', 42, 0, 0, 0, 3, 1, 'b' }, play.sink.bytes(1));
+    play.sink.reset();
+    play.sink.fail_after = 1;
+    try testing.expectEqual(mv.translate.Result.fail, v419.fromBackend(&play.session, &play.stats, score, &abi_sink));
+}
+
+test "stack responses discard containers that 1.16.100 cannot identify" {
+    var play: Play = try .init();
+    defer play.sink.deinit();
+    const abi_sink = play.sink.abiSink();
+    const response = &.{
+        0x94, 1, 1, 0, 1, 1, 3,
+        21, 0, 0, // Native recipe book
+        22, 0, 1, 3, 3, 4, 1, 10, 0, 0, 0, // Enchanting input, slot 3
+        63, 1, 7, 0, 0, 0, 0, // Dynamic container 7
+    };
+    try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&play.session, &play.stats, response, &abi_sink));
+    try testing.expectEqual(@as(usize, 1), play.sink.packets.items.len);
+    try testing.expectEqualSlices(u8, &.{ 0x94, 1, 1, 0, 1, 1, 21, 1, 3, 3, 4, 10 }, play.sink.bytes(0));
 }
 
 test "a swing at nothing is flagged in the next input" {
@@ -190,13 +242,15 @@ test "a stack split over every slot is one request that fits" {
     try testing.expectEqual(@as(usize, 2 + 1 + 1 + 1 + 36 * 17 + 5), (try play.client(&w)).len);
 }
 
-test "a skin list near the largest packet is not refused for its size" {
+test "a player can be removed and re-added with a large skin in the same list" {
     const gpa = testing.allocator;
     const pixels = 1_900_000;
     var packet: support.ChunkBuilder = .{ .gpa = gpa };
     defer packet.deinit();
     try packet.byte(63);
-    try packet.vu32(1);
+    try packet.vu32(2);
+    try packet.bytes(&.{ 0, 1 });
+    try packet.bytes(&@as([16]u8, @splat(7)));
     try packet.bytes(&.{ 1, 0 });
     try packet.bytes(&@as([16]u8, @splat(7)));
     try packet.bytes(&.{ 2, 1, 'A', 0, 0, 0, 0, 0, 0, 0 });
@@ -225,5 +279,7 @@ test "a skin list near the largest packet is not refused for its size" {
     var stats: mv.translate.Stats = .{};
     try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&session, &stats, packet.list.items, &abi_sink));
     try testing.expectEqual(@as(u64, 0), stats.untranslatable);
-    try testing.expectEqual(@as(usize, 1), sink.packets.items.len);
+    try testing.expectEqual(@as(usize, 2), sink.packets.items.len);
+    try testing.expectEqualSlices(u8, &([_]u8{ 63, 1, 1 } ++ @as([16]u8, @splat(7))), sink.bytes(0));
+    try testing.expectEqualSlices(u8, &.{ 63, 0, 1 }, sink.bytes(1)[0..3]);
 }

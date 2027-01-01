@@ -24,7 +24,7 @@ Rules to keep:
 
 - Everything from the client is hostile. Use `Reader`, check counts with `count(minimum size)`, and return
   `error.Malformed` rather than guess.
-- A packet that fails part way sends nothing.
+- A failed split closes the session so Bifrost discards the pending batch. A required world setup packet also closes the session on failure.
 - Nothing allocates after a session opened.
 - A stand-in is for the client's eyes only. Going back, a number that names no backend block or item is refused.
 - Where a translation is meant to differ from go-multiversion, say why in the rule's `deviates`.

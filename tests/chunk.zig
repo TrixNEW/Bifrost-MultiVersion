@@ -71,10 +71,14 @@ fn nativeChunk(gpa: std.mem.Allocator, a: u32, b: u32, hashed: bool) !Builder {
         } else try payload.uniform(id(a, hashed));
         count += 1;
     }
-    // Biomes: plains below, then desert with one column of mangrove swamp from height 64
+    // The sampled section at height 64 inherits desert and a mangrove column from below.
     for (0..24) |index| switch (index) {
         0 => try payload.uniform(1),
-        8 => try payload.paletted(1, &.{ 2, 191 }, &.{.{ cell(3, 0, 5), 1 }}),
+        7 => {
+            var palette: [4096]i32 = @splat(2);
+            palette[4095] = 191;
+            try payload.paletted(16, &palette, &.{.{ cell(3, 0, 5), 4095 }});
+        },
         else => try payload.byte(0xff),
     };
     try payload.byte(0);

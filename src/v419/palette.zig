@@ -150,7 +150,7 @@ fn property(r: *Reader, states: *u64, _: *bool) Error!void {
             const count = try r.vi32();
             if (count < 0 or count > r.remaining()) return error.Malformed;
             for (0..@intCast(count)) |_| try r.skipNbtPayload(of, 3);
-            states.* *= @max(@as(u64, @intCast(count)), 1);
+            states.* *|= @max(@as(u64, @intCast(count)), 1);
         } else try r.skipNbtPayload(kind, 3);
     }
 }
@@ -182,7 +182,7 @@ fn trait(r: *Reader, states: *u64, known: *bool) Error!void {
             if (!try r.boolean()) continue;
             for (trait_states) |entry| {
                 if (!std.mem.eql(u8, state, entry[0])) continue;
-                states.* *= entry[1];
+                states.* *|= entry[1];
                 break;
             } else known.* = false;
         }

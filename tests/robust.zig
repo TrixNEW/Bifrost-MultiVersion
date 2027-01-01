@@ -46,9 +46,13 @@ const Run = struct {
             v419.fromBackend(session, &self.stats, exact, &abi_sink)
         else
             v419.fromPlayer(session, &self.stats, exact, &abi_sink);
-        // What the backend sends must never end the session by default, and
-        // what the client sends must not half arrive
-        if (self.direction == .clientbound) try std.testing.expect(result != .fail);
+        // Only required packets and failures after a partial split close
+        // the session when the policy is to drop other backend errors.
+        if (self.direction == .clientbound and result == .fail and self.sink.packets.items.len == 0) {
+            var reader: mv.wire.Reader = .init(input);
+            const rule = v419.rules.clientbound[(try reader.header()) & mv.wire.id_mask];
+            try std.testing.expect(rule != null and rule.?.required);
+        }
         if (self.direction == .serverbound and result == .fail) try std.testing.expectEqual(@as(usize, 0), self.sink.packets.items.len);
         if (result == .pass) try std.testing.expectEqual(@as(usize, 0), self.sink.packets.items.len);
     }

@@ -324,9 +324,6 @@ pub fn levelSoundEvent(c: *Ctx, p: Pipe) Error!void {
     const sound = try p.r.vu32();
     if (sound >= sounds.names.len) return error.Malformed;
     const name = sounds.names[sound];
-    // Hitting nothing is only a sound in 1.16.100; servers look for the flag
-    // a native client sets, and show the swing to others by it
-    if (std.mem.eql(u8, name, "attack.nodamage")) c.session.pending.flags |= 1 << missed_swing_flag;
     try p.w.str(name);
     _ = try p.bytes(12);
     const extra = try p.r.vi32();
@@ -338,6 +335,8 @@ pub fn levelSoundEvent(c: *Ctx, p: Pipe) Error!void {
     _ = try p.bytes(2);
     try p.w.int(i64, 0);
     try p.w.boolean(false);
+    // Native servers look for the flag to show the swing to others.
+    if (std.mem.eql(u8, name, "attack.nodamage")) c.session.pending.flags |= 1 << missed_swing_flag;
 }
 
 pub fn lecternUpdate(_: *Ctx, p: Pipe) Error!void {
@@ -407,16 +406,10 @@ pub fn playerAuthInput(c: *Ctx, p: Pipe) Error!void {
         try p.w.vu32(pending.breaking_len);
         for (pending.breaking[0..pending.breaking_len]) |step| {
             try p.w.vi32(step.action);
-            // Only these steps name a block
-            switch (step.action) {
-                0, 1, 18, 26, 27 => {
-                    try p.w.vi32(step.x);
-                    try p.w.vi32(step.y);
-                    try p.w.vi32(step.z);
-                    try p.w.vi32(step.face);
-                },
-                else => {},
-            }
+            try p.w.vi32(step.x);
+            try p.w.vi32(step.y);
+            try p.w.vi32(step.z);
+            try p.w.vi32(step.face);
         }
     }
     pending.* = .{};

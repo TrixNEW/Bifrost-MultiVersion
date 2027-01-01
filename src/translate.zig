@@ -47,7 +47,7 @@ pub const Stats = struct {
     fallbacks: u64 = 0,
     /// Joins to a backend whose item numbers differ from the ones this build
     /// knows, so that the session shows no items, or with a block whose states
-    /// it cannot count, so that blocks may look wrong
+    /// it cannot count, so the session is closed
     registry_mismatches: u64 = 0,
     sessions_opened: u64 = 0,
     sessions_closed: u64 = 0,
@@ -97,22 +97,25 @@ pub fn Rules(comptime Session: type) type {
             /// Set by a rewrite that finds its packet has nothing to say to the
             /// other side, so that nothing is sent
             skip: bool = false,
+            committed: bool = false,
 
             /// Starts a packet with `id` and the sub-client bits of the input.
             pub fn begin(self: *const Ctx, id: u32, capacity: usize) Error!wire.Writer {
-                var w = try self.out.begin(capacity + 5);
+                var w = try self.out.begin(@min(capacity, max_packet) + 5);
                 try w.vu32((self.head & ~wire.id_mask) | id);
                 return w;
             }
 
             /// Sends a finished packet on, in the direction the input was going.
-            pub fn send(self: *const Ctx, w: *const wire.Writer) Error!void {
+            pub fn send(self: *Ctx, w: *const wire.Writer) Error!void {
                 try self.out.commit(if (self.direction == .clientbound) .player else .backend, w);
+                self.committed = true;
             }
 
             /// Sends a finished packet back to where the input came from.
-            pub fn reply(self: *const Ctx, w: *const wire.Writer) Error!void {
+            pub fn reply(self: *Ctx, w: *const wire.Writer) Error!void {
                 try self.out.commit(if (self.direction == .clientbound) .backend else .player, w);
+                self.committed = true;
             }
         };
 
@@ -136,21 +139,24 @@ pub fn Rules(comptime Session: type) type {
             name: []const u8,
             class: Class,
             action: Action,
+            // A session cannot continue without this packet.
+            required: bool = false,
             /// Why, for anything a reader of the matrix would ask about
             note: []const u8 = "",
             /// Set where the output is meant to differ from go-multiversion's
             deviates: []const u8 = "",
         };
 
-        /// Applies the rule for one packet. Nothing is committed for a packet
-        /// that fails part way.
-        pub fn apply(rules: *const Table, session: *Session, stats: *Stats, direction: Direction, policy: Policy, bytes: []const u8, sink: *const abi.PacketSink) Result {
+        /// Applies the rule for one packet. A failed split closes the session
+        /// so the host discards the complete batch, including earlier parts.
+        pub fn apply(rules: *const Table, session: *Session, stats: *Stats, direction: Direction, default_policy: Policy, bytes: []const u8, sink: *const abi.PacketSink) Result {
             var r: wire.Reader = .init(bytes);
-            const head = r.header() catch return bad(stats, direction, policy);
+            const head = r.header() catch return bad(stats, direction, default_policy);
             const rule = rules[head & wire.id_mask] orelse {
                 stats.bump(.unknown);
                 return .handled;
             };
+            const policy: Policy = if (rule.required) .disconnect else default_policy;
             var ctx: Ctx = .{ .session = session, .out = .{ .sink = sink }, .stats = stats, .direction = direction, .head = head };
             switch (rule.action) {
                 .pass => {
@@ -162,7 +168,7 @@ pub fn Rules(comptime Session: type) type {
                     return .handled;
                 },
                 .rewrite => |rewrite| {
-                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, @max(bytes.len, @min(bytes.len + bytes.len / 2 + rewrite.slack, max_packet))) catch return bad(stats, direction, policy);
+                    var w = ctx.begin(rewrite.id orelse head & wire.id_mask, bytes.len + bytes.len / 2 + rewrite.slack) catch return bad(stats, direction, policy);
                     rewrite.body(&ctx, .{ .r = &r, .w = &w }) catch return bad(stats, direction, policy);
                     if (ctx.skip) {
                         stats.bump(.dropped);
@@ -171,7 +177,7 @@ pub fn Rules(comptime Session: type) type {
                     ctx.send(&w) catch return bad(stats, direction, policy);
                 },
                 .custom => |run| {
-                    run(&ctx, &r) catch return bad(stats, direction, policy);
+                    run(&ctx, &r) catch return bad(stats, direction, if (ctx.committed) .disconnect else policy);
                     if (ctx.skip) {
                         stats.bump(.dropped);
                         return .handled;

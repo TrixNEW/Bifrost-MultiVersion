@@ -167,7 +167,7 @@ pub const OldStack = struct {
             }
         }
         if (shield) try w.int(i64, 0);
-        closePrefix(w, prefix, start);
+        closePrefix(w, prefix, start, @intCast(w.pos - start));
     }
 };
 
@@ -199,12 +199,10 @@ pub fn convertUp(s: *const Session, r: *Reader, w: *Writer, comptime old: Old, c
     return up(s, &stack, net_id, w, native);
 }
 
-/// Fills in the length of what was written since `start`, in front of it, and
-/// closes the gap a short length leaves.
-pub fn closePrefix(w: *Writer, prefix: []u8, start: usize) void {
-    const len: u32 = @intCast(w.pos - start);
+/// Fills in the reserved prefix and closes the gap a short value leaves.
+pub fn closePrefix(w: *Writer, prefix: []u8, start: usize, value: u32) void {
     var head: Writer = .init(prefix);
-    head.vu32(len) catch unreachable;
+    head.vu32(value) catch unreachable;
     const gap = prefix.len - head.pos;
     if (gap != 0) {
         std.mem.copyForwards(u8, w.buf[start - gap .. w.pos - gap], w.buf[start..w.pos]);

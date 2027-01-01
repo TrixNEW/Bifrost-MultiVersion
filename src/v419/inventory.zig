@@ -9,7 +9,6 @@ const sb = @import("serverbound.zig");
 const Ctx = root.R.Ctx;
 const Pipe = wire.Pipe;
 const Reader = wire.Reader;
-const Writer = wire.Writer;
 const Error = wire.Error;
 
 /// An item a transaction names, or null when it has no native counterpart.
@@ -35,11 +34,9 @@ fn transactionAction(c: *Ctx, p: Pipe, with_ids: bool) Error!?void {
     _ = try p.vu32();
     try stack(c, p, 0) orelse return null;
     // The new item's network ID trails it in 1.16.100 and sits inside it natively
-    var ahead = p.r.*;
-    _ = try item.OldStack.read(&ahead);
-    const net_id = if (with_ids) try ahead.vi32() else 0;
-    try stack(c, p, net_id) orelse return null;
-    p.r.* = ahead;
+    const old = try item.OldStack.read(p.r);
+    const net_id = if (with_ids) try p.r.vi32() else 0;
+    if (!try item.up(c.session, &old, net_id, p.w, .instance)) return null;
 }
 
 /// Using an item to break a block, and the player action a native client
@@ -76,14 +73,19 @@ pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
         2 => {
             const action = try p.r.vu32();
             if (action == break_block and c.session.input_carries_breaking) {
-                // Such a server only breaks blocks by the input packet
-                c.session.pending.addBreaking(.{
+                const step: root.Pending.Breaking = .{
                     .action = predict_destroy_block,
                     .x = try p.r.vi32(),
                     .y = @bitCast(try p.r.vu32()),
                     .z = try p.r.vi32(),
                     .face = try p.r.vi32(),
-                });
+                };
+                _ = try p.r.vi32(); // Hotbar slot
+                _ = try item.OldStack.read(p.r);
+                try p.r.skip(24); // Player and click positions
+                _ = try p.r.vu32(); // Block runtime ID
+                if (!p.r.done()) return error.Malformed;
+                c.session.pending.addBreaking(step);
                 c.skip = true;
                 return;
             }
@@ -137,10 +139,12 @@ pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
 /// The native container numbers gained one, for the recipe book, that
 /// 1.16.100 does not have.
 const added_container = 21;
+const first_new_container = 61; // Smithing template in the native protocol
 
 fn slot(p: Pipe) Error!void {
     const container = try p.r.byte();
-    try p.w.byte(if (container >= added_container) container +% 1 else container);
+    if (container == std.math.maxInt(u8)) return error.Malformed;
+    try p.w.byte(if (container >= added_container) container + 1 else container);
     try p.w.boolean(false);
     _ = try p.byte();
     try p.w.int(i32, try p.r.vi32());
@@ -232,13 +236,19 @@ pub fn itemStackResponse(_: *Ctx, p: Pipe) Error!void {
         const status = try p.byte();
         _ = try p.vi32();
         const containers = if (try p.r.boolean()) try p.r.count(3) else 0;
-        // Only an accepted request says what the slots hold now
-        if (status == 0) try p.w.vu32(containers);
+        // 1.16.100 cannot distinguish dynamic containers or name the
+        // recipe-book and newer slots. Never alias them to an old slot.
+        const prefix: ?[]u8 = if (status == 0) try p.w.room(5) else null;
+        const start = p.w.pos;
+        var shown: u32 = 0;
         for (0..containers) |_| {
             const container = try p.r.byte();
-            if (try p.r.boolean()) try p.r.skip(4);
+            const dynamic = try p.r.boolean();
+            if (dynamic) try p.r.skip(4);
             const slots = try p.r.count(6);
-            if (status == 0) {
+            const send = status == 0 and !dynamic and container != added_container and container < first_new_container;
+            if (send) {
+                shown += 1;
                 try p.w.byte(if (container > added_container) container - 1 else container);
                 try p.w.vu32(slots);
             }
@@ -250,12 +260,13 @@ pub fn itemStackResponse(_: *Ctx, p: Pipe) Error!void {
                 _ = try p.r.str();
                 if (try p.r.boolean()) _ = try p.r.str();
                 _ = try p.r.vi32();
-                if (status != 0) continue;
+                if (!send) continue;
                 try p.w.byte(index);
                 try p.w.byte(index);
                 try p.w.byte(count);
                 try p.w.vi32(net_id);
             }
         }
+        if (prefix) |room| item.closePrefix(p.w, room, start, shown);
     }
 }

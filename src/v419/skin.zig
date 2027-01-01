@@ -80,7 +80,7 @@ pub const Skin = struct {
         const image = try r.str();
         skin.head = r.since(start);
 
-        skin.animation_count = try r.count(21);
+        skin.animation_count = try r.count(15);
         start = r.pos;
         for (0..skin.animation_count) |_| {
             try r.skip(8);

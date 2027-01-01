@@ -12,7 +12,7 @@ through the [list of things to try](docs/validation.md) with a real 1.16.100 cli
 
 ## Install
 
-1. Build Bifrost from a revision with plugin API revision 11, which adds protocol adapters.
+1. Build Bifrost at revision 1462d7a or a later revision that supports plugin API revision 11 and protocol 2259.
 2. `zig build -Doptimize=ReleaseFast` here, and copy `zig-out/plugins/MultiVersion.so` into Bifrost's `plugins/`.
 3. Give Bifrost a RakNet address, as 1.16.100 knows no other transport, and use managed sessions:
 
@@ -53,7 +53,8 @@ The log names failed packets by number and direction. It never holds their conte
   lists every packet in both directions, what happens to it and why.
 
 It cannot work at all with a server that sends chunks section by section on request, or through the client's chunk
-cache. A server whose item list differs from the stock one gets players who see no items, rather than wrong ones.
+cache. A server whose item list differs from the stock one gets players who see no items. An ordinal block registry
+with unknown custom block traits is rejected because those traits affect every following block ID.
 
 ## Development
 

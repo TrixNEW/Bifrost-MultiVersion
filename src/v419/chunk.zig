@@ -27,20 +27,25 @@ fn wordBytes(bits: u8) Error!usize {
 
 /// Whether every packed index is below `limit`. A client indexes its palette
 /// with these without looking.
-fn indicesBelow(words: []const u8, bits: u8, limit: u32) bool {
+noinline fn indicesBelow(words: []const u8, bits: u8, limit: u32) bool {
     if (limit >= @as(u32, 1) << @intCast(bits)) return true;
-    const per_word = 32 / @as(u32, bits);
-    const mask = (@as(u32, 1) << @intCast(bits)) - 1;
-    var left: u32 = cells;
-    var at: usize = 0;
-    while (at < words.len) : (at += 4) {
-        var word = std.mem.readInt(u32, words[at..][0..4], .little);
-        const here = @min(per_word, left);
-        for (0..here) |_| {
-            if (word & mask >= limit) return false;
-            word >>= @intCast(bits);
-        }
-        left -= here;
+    switch (bits) {
+        inline 1, 2, 3, 4, 5, 6, 8, 16 => |width| {
+            const per_word = 32 / width;
+            const mask = (@as(u32, 1) << @intCast(width)) - 1;
+            var left: u32 = cells;
+            var at: usize = 0;
+            while (at < words.len) : (at += 4) {
+                var word = std.mem.readInt(u32, words[at..][0..4], .little);
+                const here = @min(per_word, left);
+                for (0..here) |_| {
+                    if (word & mask >= limit) return false;
+                    word >>= @intCast(width);
+                }
+                left -= here;
+            }
+        },
+        else => unreachable, // Storage.read already checked the width.
     }
     return true;
 }
@@ -67,21 +72,14 @@ const Storage = struct {
         if (len < 1 or len > cells) return error.Malformed;
         const start = r.pos;
         for (0..@intCast(len)) |_| _ = try r.vi32();
-        if (!indicesBelow(words, bits, @intCast(len))) return error.Malformed;
         return .{ .bits = bits, .words = words, .palette = .init(r.since(start)), .len = @intCast(len) };
     }
 
-    /// The value at a cell.
-    fn at(self: *const Storage, cell: u32) Error!i32 {
-        var index: u32 = 0;
-        if (self.bits != 0) {
-            const per_word = 32 / @as(u32, self.bits);
-            const word = std.mem.readInt(u32, self.words[cell / per_word * 4 ..][0..4], .little);
-            index = word >> @intCast(cell % per_word * self.bits) & ((@as(u32, 1) << @intCast(self.bits)) - 1);
-        }
-        var palette = self.palette;
-        for (0..index) |_| _ = try palette.vi32();
-        return palette.vi32();
+    fn indexAt(self: *const Storage, cell: u32) u32 {
+        if (self.bits == 0) return 0;
+        const per_word = 32 / @as(u32, self.bits);
+        const word = std.mem.readInt(u32, self.words[cell / per_word * 4 ..][0..4], .little);
+        return word >> @intCast(cell % per_word * self.bits) & ((@as(u32, 1) << @intCast(self.bits)) - 1);
     }
 };
 
@@ -183,6 +181,7 @@ pub fn levelChunk(c: *Ctx, r: *Reader) Error!void {
                 try writeUniform(&w, c.session.blockToOld(@bitCast(try storage.palette.vi32())));
                 continue;
             }
+            if (!indicesBelow(storage.words, storage.bits, storage.len)) return error.Malformed;
             try w.byte(in.data[header]);
             try w.raw(storage.words);
             try w.vi32(@intCast(storage.len));
@@ -204,10 +203,10 @@ pub fn levelChunk(c: *Ctx, r: *Reader) Error!void {
         } else _ = try Storage.read(&in);
     }
     const biomes = try w.room(256);
-    const source = storage orelse return error.Malformed;
-    for (0..16) |bx| {
-        for (0..16) |bz| biomes[bz << 4 | bx] = oldBiome(try source.at(@intCast(bx << 8 | bz << 4)));
-    }
+    var source = storage orelse return error.Malformed;
+    if (source.bits == 0) {
+        @memset(biomes, oldBiome(try source.palette.vi32()));
+    } else try writePalettedBiomes(&source, biomes);
 
     // Border blocks, which only an education world has
     try in.skip(try in.byte());
@@ -215,8 +214,20 @@ pub fn levelChunk(c: *Ctx, r: *Reader) Error!void {
     while (!in.done()) {
         if (c.session.shared.raw_block_entities) try w.raw(try in.nbt()) else try nbt.blockEntity(&in, &w);
     }
-    item.closePrefix(&w, prefix, start);
+    item.closePrefix(&w, prefix, start, @intCast(w.pos - start));
     try c.send(&w);
+}
+
+noinline fn writePalettedBiomes(source: *Storage, biomes: []u8) Error!void {
+    var mapped: [cells]u8 = undefined;
+    for (mapped[0..source.len]) |*biome| biome.* = oldBiome(try source.palette.vi32());
+    for (0..16) |bx| {
+        for (0..16) |bz| {
+            const index = source.indexAt(@intCast(bx << 8 | bz << 4));
+            if (index >= source.len) return error.Malformed;
+            biomes[bz << 4 | bx] = mapped[index];
+        }
+    }
 }
 
 pub fn blockActorData(c: *Ctx, p: wire.Pipe) Error!void {

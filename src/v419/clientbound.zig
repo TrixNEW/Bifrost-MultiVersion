@@ -50,9 +50,11 @@ pub fn soundData(s: *const root.Session, name: []const u8, extra: i32, direction
     const carries_block = for (block_sounds) |sound| {
         if (eql(u8, name, sound)) break true;
     } else false;
-    if (!carries_block or extra < 0) return extra;
-    if (direction == .clientbound) return s.blockToOld(@intCast(extra));
-    return @bitCast(s.blockToNative(@intCast(extra)) orelse return null);
+    if (!carries_block or extra == -1) return extra;
+    return switch (direction) {
+        .clientbound => if (s.blocks.hashed or extra >= 0) s.blockToOld(@bitCast(extra)) else extra,
+        .serverbound => if (extra >= 0) @bitCast(s.blockToNative(@intCast(extra)) orelse return null) else extra,
+    };
 }
 
 pub fn mobEffect(_: *Ctx, p: Pipe) Error!void {
@@ -113,9 +115,13 @@ pub fn containerClose(_: *Ctx, p: Pipe) Error!void {
     _ = try p.byte();
 }
 
-pub fn changeDimension(_: *Ctx, p: Pipe) Error!void {
-    _ = try p.vi32();
-    _ = try p.bytes(13);
+pub fn changeDimension(c: *Ctx, r: *Reader) Error!void {
+    var w = try c.begin(61, 18);
+    try w.vi32(try r.vi32());
+    try w.raw(try r.take(13));
+    try c.send(&w);
+    c.session.pending = .{};
+    c.session.window_kind = 0;
 }
 
 pub fn transfer(_: *Ctx, p: Pipe) Error!void {
@@ -519,85 +525,77 @@ fn listEntry(r: *Reader) Error!ListEntry {
     return entry;
 }
 
-fn playerListPart(c: *Ctx, input: []const u8, count: u32, add: bool) Error!void {
-    var wanted: u32 = 0;
-    // A list with many skins is close to the largest packet there can be, so
-    // no more is asked for than it can need
-    var capacity: usize = 64;
-    var r: Reader = .init(input);
-    for (0..count) |_| {
-        const start = r.pos;
-        const entry = try listEntry(&r);
-        if (entry.add != add) continue;
-        wanted += 1;
-        capacity += r.pos - start + if (add) entry.skin.slack() else 0;
-    }
-    if (wanted == 0) return;
-    var w = try c.begin(63, capacity);
-    try w.byte(@intFromBool(!add));
-    try w.vu32(wanted);
-    r = .init(input);
-    for (0..count) |_| {
-        const entry = try listEntry(&r);
-        if (entry.add != add) continue;
-        try w.raw(entry.uuid);
-        if (!add) continue;
-        try w.raw(entry.who);
-        try w.raw(entry.platform);
-        try entry.skin.write(&w);
-        try w.raw(entry.tail);
-    }
-    if (add) {
-        r = .init(input);
-        for (0..count) |_| {
-            const entry = try listEntry(&r);
-            if (entry.add) try w.boolean(entry.skin.trusted);
-        }
-    }
-    try c.send(&w);
-}
-
-/// 1.16.100 takes additions and removals in separate packets.
+/// 1.16.100 takes additions and removals in separate packets. Emit runs
+/// in wire order so a remove followed by an add leaves the player listed.
 pub fn playerList(c: *Ctx, r: *Reader) Error!void {
-    const count = try r.count(18);
-    const input = r.rest();
-    if (count == 0) {
-        var w = try c.begin(63, 8);
+    var remaining = try r.count(18);
+    if (remaining == 0) {
+        var w = try c.begin(63, 2);
         try w.byte(0);
         try w.vu32(0);
         return c.send(&w);
     }
-    try playerListPart(c, input, count, true);
-    try playerListPart(c, input, count, false);
+    while (remaining != 0) {
+        var end = r.*;
+        const first = try listEntry(&end);
+        var capacity = 6 + end.pos - r.pos + if (first.add) first.skin.slack() else 0;
+        var count: u32 = 1;
+        while (count < remaining) : (count += 1) {
+            var next = end;
+            const entry = try listEntry(&next);
+            if (entry.add != first.add) break;
+            capacity += next.pos - end.pos + if (entry.add) entry.skin.slack() else 0;
+            end = next;
+        }
+
+        var w = try c.begin(63, capacity);
+        try w.byte(@intFromBool(!first.add));
+        try w.vu32(count);
+        var entries = r.*;
+        for (0..count) |_| {
+            const entry = try listEntry(&entries);
+            try w.raw(entry.uuid);
+            if (!entry.add) continue;
+            try w.raw(entry.who);
+            try w.raw(entry.platform);
+            try entry.skin.write(&w);
+            try w.raw(entry.tail);
+        }
+        if (first.add) {
+            entries = r.*;
+            for (0..count) |_| try w.boolean((try listEntry(&entries)).skin.trusted);
+        }
+        try c.send(&w);
+        r.* = end;
+        remaining -= count;
+    }
 }
 
 pub fn setScore(c: *Ctx, r: *Reader) Error!void {
-    const count = try r.count(4);
-    const input = r.rest();
-    if (count == 0) {
-        var w = try c.begin(108, 8);
+    var remaining = try r.count(4);
+    if (remaining == 0) {
+        var w = try c.begin(108, 2);
         try w.byte(0);
         try w.vu32(0);
         return c.send(&w);
     }
-    // The action is one for the whole packet in 1.16.100
-    inline for (.{ false, true }) |removing| {
-        var wanted: u32 = 0;
-        var scan: Reader = .init(input);
-        for (0..count) |_| {
-            if (try scoreEntry(&scan, null) == removing) wanted += 1;
+    while (remaining != 0) {
+        var end = r.*;
+        const removing = try scoreEntry(&end, null);
+        var count: u32 = 1;
+        while (count < remaining) : (count += 1) {
+            var next = end;
+            if (try scoreEntry(&next, null) != removing) break;
+            end = next;
         }
-        if (wanted != 0) {
-            var w = try c.begin(108, input.len + 16);
-            try w.byte(@intFromBool(removing));
-            try w.vu32(wanted);
-            scan = .init(input);
-            for (0..count) |_| {
-                const mark = w.pos;
-                if (try scoreEntry(&scan, &w) != removing) w.pos = mark;
-            }
-            try c.send(&w);
-        }
+        // Removing a score adds four bytes for the score value.
+        const capacity = end.pos - r.pos + 6 + if (removing) @as(usize, count) * 4 else 0;
+        var w = try c.begin(108, capacity);
+        try w.byte(@intFromBool(removing));
+        try w.vu32(count);
+        for (0..count) |_| _ = try scoreEntry(r, &w);
+        try c.send(&w);
+        remaining -= count;
     }
 }
 
@@ -1030,4 +1028,19 @@ pub fn levelSoundEvent(c: *Ctx, r: *Reader) Error!void {
     try w.str(entity);
     try w.raw(tail);
     try c.send(&w);
+}
+
+test "block sounds map signed hashes and preserve the no-block sentinel" {
+    const shared: root.Shared = .{};
+    var session: root.Session = .init(&shared);
+    session.blocks.hashed = true;
+    for (0..root.tables.blocks.native_count) |index| {
+        const stock: u32 = @intCast(index);
+        const hash: i32 = @bitCast(root.tables.blocks.hash(stock));
+        if (hash >= -1) continue;
+        try std.testing.expectEqual(@as(?i32, root.tables.blocks.toOld(stock).?), soundData(&session, "place", hash, .clientbound));
+        try std.testing.expectEqual(@as(?i32, -1), soundData(&session, "place", -1, .clientbound));
+        return;
+    }
+    return error.NoNegativeBlockHash;
 }

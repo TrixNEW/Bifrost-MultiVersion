@@ -113,6 +113,7 @@ pub fn fromPlayer(session: *Session, stats: *translate.Stats, bytes: []const u8,
 
 test {
     _ = rules;
+    _ = @import("clientbound.zig");
     _ = tables;
     _ = item;
     _ = @import("login.zig");

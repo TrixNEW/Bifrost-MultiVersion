@@ -29,7 +29,7 @@ const movement_server_with_rewind = 2;
 pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     var w = try c.begin(11, r.remaining() + tables.items.start_game_table.len + 64);
     const p: Pipe = .{ .r = r, .w = &w };
-    c.session.own_id = try p.vi64();
+    const own_id = try p.vi64();
     _ = try p.vu64();
     _ = try p.vi32();
     _ = try p.bytes(20);
@@ -82,15 +82,14 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     _ = try p.str();
     _ = try p.byte();
     const rewind = try r.vi32();
-    c.session.input_carries_breaking = try r.boolean();
+    const input_carries_breaking = try r.boolean();
     try w.vu32(if (rewind > 0) movement_server_with_rewind else movement_server);
     _ = try p.bytes(8);
     _ = try p.vi32();
     // The client has its own block table, and would take entries here as
     // additions to it. The backend's additions are blocks it cannot show, but
     // they move the numbers of those it can.
-    const blocks = &c.session.blocks;
-    blocks.gap_count = 0;
+    var blocks: root.Palette = .{};
     var certain = true;
     for (0..try r.count(2)) |_| {
         const name = try r.str();
@@ -107,8 +106,15 @@ pub fn startGame(c: *Ctx, r: *Reader) Error!void {
     try r.skipNbt();
     try r.skip(8 + 16 + 1);
     blocks.hashed = try r.boolean();
-    if (!certain and !blocks.hashed) c.stats.bump(.registry_mismatches);
+    if (!certain and !blocks.hashed) {
+        c.stats.bump(.registry_mismatches);
+        return error.Unsupported;
+    }
     try c.send(&w);
+    c.session.own_id = own_id;
+    c.session.input_carries_breaking = input_carries_breaking;
+    c.session.blocks = blocks;
+    c.session.pending = .{};
 }
 
 /// The backend's list of items. 1.16.100 has its own, fixed list, so this is
