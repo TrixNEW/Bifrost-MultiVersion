@@ -6,3 +6,661 @@ const Ctx = root.R.Ctx;
 const Pipe = wire.Pipe;
 const Reader = wire.Reader;
 const Error = wire.Error;
+
+/// A block position with the unsigned height 1.16.100 used.
+pub fn blockPos(p: Pipe) Error!void {
+    _ = try p.vi32();
+    try p.w.vu32(@bitCast(try p.r.vi32()));
+    _ = try p.vi32();
+}
+
+pub fn disconnect(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.r.vi32();
+    if (try p.boolean()) return;
+    _ = try p.str();
+}
+
+pub fn actorEvent(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    _ = try p.byte();
+    _ = try p.vi32();
+}
+
+pub fn mobEffect(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    _ = try p.byte();
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.byte();
+    _ = try p.vi32();
+}
+
+pub fn updateAttributes(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    const count = try p.r.count(25);
+    try p.w.vu32(count);
+    for (0..count) |_| {
+        _ = try p.bytes(12);
+        try p.r.skip(8);
+        _ = try p.bytes(4);
+        _ = try p.str();
+        for (0..try p.r.count(15)) |_| {
+            _ = try p.r.str();
+            _ = try p.r.str();
+            try p.r.skip(13);
+        }
+    }
+    _ = try p.vu64();
+}
+
+pub fn hurtArmour(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi32();
+    _ = try p.vi32();
+}
+
+pub fn setActorMotion(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    _ = try p.bytes(12);
+}
+
+pub fn setActorLink(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi64();
+    _ = try p.vi64();
+    _ = try p.bytes(3);
+}
+
+pub fn containerOpen(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.bytes(2);
+    try blockPos(p);
+    _ = try p.vi64();
+}
+
+pub fn containerClose(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.byte();
+    _ = try p.r.byte();
+    _ = try p.byte();
+}
+
+pub fn changeDimension(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi32();
+    _ = try p.bytes(13);
+}
+
+pub fn transfer(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    _ = try p.bytes(2);
+}
+
+pub fn playSound(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    try blockPos(p);
+    _ = try p.bytes(8);
+}
+
+pub fn stopSound(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    _ = try p.byte();
+}
+
+pub fn setTitle(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi32();
+    _ = try p.str();
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.vi32();
+}
+
+pub fn spawnParticleEffect(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.byte();
+    _ = try p.vi64();
+    _ = try p.bytes(12);
+    _ = try p.str();
+}
+
+pub fn networkChunkPublisherUpdate(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.vu32();
+}
+
+pub fn networkSettings(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.bytes(2);
+}
+
+pub fn updatePlayerGameType(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi32();
+    _ = try p.vi64();
+}
+
+pub fn animateEntity(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.str();
+    try p.r.skip(4);
+    _ = try p.str();
+    try p.rest();
+}
+
+pub fn cameraShake(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.bytes(9);
+}
+
+pub fn correctPlayerMovePrediction(_: *Ctx, p: Pipe) Error!void {
+    try p.r.skip(1);
+    _ = try p.bytes(24);
+    try p.r.skip(8);
+    if (try p.r.boolean()) try p.r.skip(4);
+    _ = try p.byte();
+    _ = try p.vu64();
+}
+
+pub fn playerArmourDamage(_: *Ctx, p: Pipe) Error!void {
+    var flags: u8 = 0;
+    var damage: [4]i32 = @splat(0);
+    for (0..try p.r.count(3)) |_| {
+        const slot = try p.r.vi32();
+        const value = try p.r.int(i16);
+        if (slot < 0 or slot >= 4) continue;
+        flags |= @as(u8, 1) << @intCast(slot);
+        damage[@intCast(slot)] = value;
+    }
+    try p.w.byte(flags);
+    for (damage, 0..) |value, slot| {
+        if (flags & (@as(u8, 1) << @intCast(slot)) != 0) try p.w.vi32(value);
+    }
+}
+
+pub fn blockActorData(_: *Ctx, p: Pipe) Error!void {
+    try blockPos(p);
+    try p.rest();
+}
+
+pub fn passThrough(_: *Ctx, p: Pipe) Error!void {
+    try p.rest();
+}
+
+const skins = @import("skin.zig");
+
+pub fn movePlayer(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    _ = try p.bytes(24);
+    const mode = try p.byte();
+    _ = try p.byte();
+    _ = try p.vu64();
+    var teleport: [8]u8 = @splat(0);
+    if (try p.r.boolean()) teleport = (try p.r.take(8))[0..8].*;
+    if (mode == 2) try p.w.raw(&teleport);
+    _ = try p.vu64();
+}
+
+pub fn resourcePacksInfo(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.byte();
+    _ = try p.r.byte();
+    _ = try p.byte();
+    try p.r.skip(17);
+    _ = try p.r.str();
+    const count = try p.r.count(32);
+    if (count > std.math.maxInt(u16)) return error.Malformed;
+    try p.w.int(u16, 0);
+    try p.w.int(u16, @intCast(count));
+    for (0..count) |_| {
+        try skins.uuidText(p.w, (try p.r.take(16))[0..16]);
+        _ = try p.str();
+        _ = try p.bytes(8);
+        _ = try p.str();
+        _ = try p.str();
+        _ = try p.str();
+        _ = try p.byte();
+        try p.r.skip(2);
+        _ = try p.r.str();
+    }
+}
+
+pub fn resourcePackStack(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.byte();
+    try p.w.vu32(0);
+    const body = p.r.rest();
+    if (body.len == 0) return error.Malformed;
+    try p.w.raw(body[0 .. body.len - 1]);
+}
+
+pub fn text(_: *Ctx, p: Pipe) Error!void {
+    const translate = try p.r.byte();
+    _ = try p.r.byte();
+    const kind = try p.byte();
+    try p.w.byte(translate);
+    switch (kind) {
+        1, 7, 8 => {
+            _ = try p.str();
+            _ = try p.str();
+        },
+        0, 5, 6, 9, 10, 11 => _ = try p.str(),
+        2, 3, 4 => {
+            _ = try p.str();
+            for (0..try p.vu32()) |_| _ = try p.str();
+            _ = try p.r.byte();
+        },
+        else => return error.Malformed,
+    }
+    _ = try p.str();
+    _ = try p.str();
+}
+
+pub fn gameRules(p: Pipe) Error!void {
+    for (0..try p.vu32()) |_| {
+        _ = try p.str();
+        _ = try p.r.byte();
+        switch (try p.vu32()) {
+            1 => _ = try p.byte(),
+            2 => try p.w.vu32(try p.r.int(u32)),
+            3 => _ = try p.bytes(4),
+            else => return error.Malformed,
+        }
+    }
+}
+
+pub fn gameRulesChanged(_: *Ctx, p: Pipe) Error!void {
+    try gameRules(p);
+}
+
+pub fn setScoreboardIdentity(_: *Ctx, p: Pipe) Error!void {
+    const action = try p.byte();
+    for (0..try p.vu32()) |_| {
+        _ = try p.vi64();
+        const entity: i64 = if (try p.r.boolean()) try p.r.vi64() else 0;
+        if (action == 0) try p.w.vi64(entity);
+    }
+}
+
+pub fn bossEvent(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vi64();
+    const kind = try p.r.byte();
+    try p.w.vu32(kind);
+    const title = try p.r.str();
+    _ = try p.r.str();
+    const health = try p.r.take(4);
+    const colour = try p.r.byte();
+    const overlay = try p.r.byte();
+    switch (kind) {
+        0 => {
+            try p.w.str(title);
+            try p.w.raw(health);
+            try p.w.int(u16, 0);
+            try p.w.vu32(colour);
+            try p.w.vu32(overlay);
+        },
+        1, 3 => try p.w.vi64(0),
+        2 => {},
+        4 => try p.w.raw(health),
+        5 => try p.w.str(title),
+        6 => {
+            try p.w.int(u16, 0);
+            try p.w.vu32(colour);
+            try p.w.vu32(overlay);
+        },
+        7 => {
+            try p.w.vu32(colour);
+            try p.w.vu32(overlay);
+        },
+        else => return error.Malformed,
+    }
+}
+
+const command_origins = [_][]const u8{
+    "player",    "commandblock", "minecartcommandblock", "devconsole",  "test",        "automationplayer",         "clientautomation", "dedicatedserver",
+    "entity",    "virtual",      "gameargument",         "entityserver", "precompiled", "gamedirectorentityserver", "scripting",        "executecontext",
+};
+const command_output_types = [_][]const u8{ "none", "lastoutput", "silent", "alloutput", "dataset" };
+
+fn enumIndex(comptime names: []const []const u8, name: []const u8) Error!u32 {
+    for (names, 0..) |candidate, index| {
+        if (std.mem.eql(u8, candidate, name)) return @intCast(index);
+    }
+    return error.Malformed;
+}
+
+/// A command origin, which the native protocol names and 1.16.100 numbers.
+pub fn commandOrigin(p: Pipe) Error!void {
+    const origin = try enumIndex(&command_origins, try p.r.str());
+    try p.w.vu32(origin);
+    _ = try p.bytes(16);
+    _ = try p.str();
+    const player = try p.r.int(i64);
+    if (origin == 3 or origin == 4) try p.w.vi64(player);
+}
+
+pub fn commandOutput(_: *Ctx, p: Pipe) Error!void {
+    try commandOrigin(p);
+    const kind = try enumIndex(&command_output_types, try p.r.str());
+    try p.w.byte(@intCast(kind));
+    try p.w.vu32(try p.r.int(u32));
+    for (0..try p.vu32()) |_| {
+        const message = try p.r.str();
+        _ = try p.byte();
+        try p.w.str(message);
+        for (0..try p.vu32()) |_| _ = try p.str();
+        if (try p.r.boolean()) _ = try p.r.str();
+    }
+    const data: []const u8 = if (try p.r.boolean()) try p.r.str() else "";
+    if (kind == 4) try p.w.str(data);
+}
+
+pub fn emote(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    _ = try p.str();
+    _ = try p.r.vu32();
+    _ = try p.r.str();
+    _ = try p.r.str();
+    _ = try p.byte();
+}
+
+pub fn educationSettings(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.byte();
+    _ = try p.r.byte();
+    _ = try p.r.str();
+    _ = try p.r.str();
+    if (try p.r.boolean()) {
+        if (try p.r.boolean()) _ = try p.r.byte();
+    }
+    if (try p.boolean()) _ = try p.str();
+    _ = try p.byte();
+}
+
+pub fn moveActorDelta(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    var flags: u16 = 0;
+    var values: [15]u8 = undefined;
+    var len: usize = 0;
+    inline for (.{ 4, 4, 4, 1, 1, 1 }, 0..) |size, bit| {
+        if (try p.r.boolean()) {
+            flags |= 1 << bit;
+            @memcpy(values[len..][0..size], try p.r.take(size));
+            len += size;
+        }
+    }
+    if (try p.r.boolean()) flags |= 0x40;
+    if (try p.r.boolean()) flags |= 0x100;
+    _ = try p.r.byte();
+    if (try p.r.boolean()) flags |= 0x80;
+    try p.w.int(u16, flags);
+    try p.w.raw(values[0..len]);
+}
+
+pub fn playerSkin(_: *Ctx, p: Pipe) Error!void {
+    _ = try p.bytes(16);
+    const skin = try skins.Skin.read(p.r);
+    try skin.write(p.w);
+    _ = try p.str();
+    _ = try p.str();
+    try p.w.boolean(skin.trusted);
+}
+
+const ListEntry = struct {
+    add: bool,
+    uuid: *const [16]u8,
+    /// Unique ID, name and XUID
+    who: []const u8 = &.{},
+    /// Platform chat ID and build platform, past the PlayFab ID 1.16.100 lacks
+    platform: []const u8 = &.{},
+    skin: skins.Skin = undefined,
+    /// Teacher and host
+    tail: *const [2]u8 = undefined,
+};
+
+fn listEntry(r: *Reader) Error!ListEntry {
+    const add = try r.vu32() == 1;
+    _ = try r.byte();
+    var entry: ListEntry = .{ .add = add, .uuid = (try r.take(16))[0..16] };
+    if (!add) return entry;
+    const start = r.pos;
+    _ = try r.vi64();
+    _ = try r.str();
+    _ = try r.str();
+    entry.who = r.since(start);
+    _ = try r.str();
+    const platform = r.pos;
+    _ = try r.str();
+    try r.skip(4);
+    entry.platform = r.since(platform);
+    entry.skin = try .read(r);
+    entry.tail = (try r.take(2))[0..2];
+    try r.skip(5);
+    return entry;
+}
+
+fn playerListPart(c: *Ctx, input: []const u8, count: u32, add: bool, capacity: usize) Error!void {
+    var wanted: u32 = 0;
+    var r: Reader = .init(input);
+    for (0..count) |_| {
+        if ((try listEntry(&r)).add == add) wanted += 1;
+    }
+    if (wanted == 0) return;
+    var w = try c.begin(63, capacity);
+    try w.byte(@intFromBool(!add));
+    try w.vu32(wanted);
+    r = .init(input);
+    for (0..count) |_| {
+        const entry = try listEntry(&r);
+        if (entry.add != add) continue;
+        try w.raw(entry.uuid);
+        if (!add) continue;
+        try w.raw(entry.who);
+        try w.raw(entry.platform);
+        try entry.skin.write(&w);
+        try w.raw(entry.tail);
+    }
+    if (add) {
+        r = .init(input);
+        for (0..count) |_| {
+            const entry = try listEntry(&r);
+            if (entry.add) try w.boolean(entry.skin.trusted);
+        }
+    }
+    try c.send(&w);
+}
+
+/// 1.16.100 takes additions and removals in separate packets.
+pub fn playerList(c: *Ctx, r: *Reader) Error!void {
+    const count = try r.count(18);
+    const input = r.rest();
+    const capacity = input.len * 3 + 64;
+    if (count == 0) {
+        var w = try c.begin(63, 8);
+        try w.byte(0);
+        try w.vu32(0);
+        return c.send(&w);
+    }
+    try playerListPart(c, input, count, true, capacity);
+    try playerListPart(c, input, count, false, capacity);
+}
+
+pub fn setScore(c: *Ctx, r: *Reader) Error!void {
+    const count = try r.count(4);
+    const input = r.rest();
+    if (count == 0) {
+        var w = try c.begin(108, 8);
+        try w.byte(0);
+        try w.vu32(0);
+        return c.send(&w);
+    }
+    // The action is one for the whole packet in 1.16.100
+    inline for (.{ false, true }) |removing| {
+        var wanted: u32 = 0;
+        var scan: Reader = .init(input);
+        for (0..count) |_| {
+            if (try scoreEntry(&scan, null) == removing) wanted += 1;
+        }
+        if (wanted != 0) {
+            var w = try c.begin(108, input.len + 16);
+            try w.byte(@intFromBool(removing));
+            try w.vu32(wanted);
+            scan = .init(input);
+            for (0..count) |_| {
+                const mark = w.pos;
+                if (try scoreEntry(&scan, &w) != removing) w.pos = mark;
+            }
+            try c.send(&w);
+        }
+    }
+}
+
+/// Reads one score entry, writes its 1.16.100 form and says whether it removes.
+fn scoreEntry(r: *Reader, out: ?*wire.Writer) Error!bool {
+    const kind = try r.vu32();
+    _ = try r.str();
+    const id = try r.vi64();
+    var sink_buf: [0]u8 = undefined;
+    var none: wire.Writer = .init(&sink_buf);
+    const w = out orelse &none;
+    const quiet = out == null;
+    switch (kind) {
+        0 => {
+            const objective: []const u8 = if (try r.boolean()) try r.str() else "";
+            if (!quiet) {
+                try w.vi64(id);
+                try w.str(objective);
+                try w.int(i32, 0);
+            }
+            return true;
+        },
+        1, 2 => {
+            const objective = try r.str();
+            const score = try r.int(i32);
+            const entity = try r.vi64();
+            if (!quiet) {
+                try w.vi64(id);
+                try w.str(objective);
+                try w.int(i32, score);
+                try w.byte(@intCast(kind));
+                try w.vi64(entity);
+            }
+        },
+        3 => {
+            const objective = try r.str();
+            const score = try r.int(i32);
+            const name = try r.str();
+            if (!quiet) {
+                try w.vi64(id);
+                try w.str(objective);
+                try w.int(i32, score);
+                try w.byte(3);
+                try w.str(name);
+            }
+        },
+        else => return error.Malformed,
+    }
+    return false;
+}
+
+const item = @import("item.zig");
+
+pub fn updateBlock(c: *Ctx, p: Pipe) Error!void {
+    try blockPos(p);
+    try p.w.vu32(c.session.blockToOld(try p.r.vu32()));
+    _ = try p.vu32();
+    _ = try p.vu32();
+}
+
+pub fn updateBlockSynced(c: *Ctx, p: Pipe) Error!void {
+    try updateBlock(c, p);
+    try p.w.vi64(@bitCast(try p.r.vu64()));
+    _ = try p.vu64();
+}
+
+/// 1.16.100 has no batched block update: each entry becomes a packet of its own.
+pub fn updateSubChunkBlocks(c: *Ctx, r: *Reader) Error!void {
+    _ = try r.vi32();
+    _ = try r.vi32();
+    _ = try r.vi32();
+    for (0..2) |layer| {
+        for (0..try r.count(7)) |_| {
+            const position = r.pos;
+            _ = try r.vi32();
+            _ = try r.vi32();
+            _ = try r.vi32();
+            var at: Reader = .init(r.since(position));
+            const block = try r.vu32();
+            const flags = try r.vu32();
+            const entity = try r.vu64();
+            const kind = try r.vu32();
+            const synced = entity != 0 or kind != 0;
+            var w = try c.begin(if (synced) 110 else 21, 64);
+            try blockPos(.{ .r = &at, .w = &w });
+            try w.vu32(c.session.blockToOld(block));
+            try w.vu32(flags);
+            try w.vu32(@intCast(layer));
+            if (synced) {
+                try w.vi64(@bitCast(entity));
+                try w.vu64(kind);
+            }
+            try c.send(&w);
+        }
+    }
+}
+
+/// An item 1.16.100 does not have is shown as an empty slot.
+fn shownItem(c: *Ctx, p: Pipe, comptime native: item.Native, comptime old: item.Old) Error!void {
+    if (!try item.convertDown(c.session, p.r, p.w, native, old)) c.stats.fallbacks += 1;
+}
+
+pub fn mobEquipment(c: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    try shownItem(c, p, .instance, .stack);
+    _ = try p.bytes(3);
+}
+
+pub fn mobArmourEquipment(c: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu64();
+    for (0..4) |_| try shownItem(c, p, .instance, .stack);
+}
+
+pub fn inventoryContent(c: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu32();
+    for (0..try p.vu32()) |_| try shownItem(c, p, .instance, .instance);
+}
+
+pub fn inventorySlot(c: *Ctx, p: Pipe) Error!void {
+    _ = try p.vu32();
+    _ = try p.vu32();
+    if (try p.r.boolean()) {
+        _ = try p.r.byte();
+        if (try p.r.boolean()) try p.r.skip(4);
+    }
+    if (try p.r.boolean()) _ = try item.Stack.read(p.r, .instance);
+    try shownItem(c, p, .instance, .instance);
+}
+
+pub fn creativeContent(c: *Ctx, r: *Reader) Error!void {
+    for (0..try r.count(3)) |_| {
+        try r.skip(1);
+        _ = try r.str();
+        _ = try item.Stack.read(r, .stack);
+    }
+    const count = try r.count(8);
+    const input = r.rest();
+    // Items 1.16.100 lacks are left out, so the count comes from a first pass
+    var kept: u32 = 0;
+    var scan: Reader = .init(input);
+    for (0..count) |_| {
+        _ = try scan.vu32();
+        const stack = try item.Stack.read(&scan, .stack);
+        _ = try scan.vu32();
+        if (stack.id != 0 and c.session.itemToOld(stack.id, stack.meta, stack.block) == null) continue;
+        kept += 1;
+    }
+    var w = try c.begin(145, input.len + 16);
+    try w.vu32(kept);
+    scan = .init(input);
+    for (0..count) |_| {
+        const handle = try scan.vu32();
+        const stack = try item.Stack.read(&scan, .stack);
+        _ = try scan.vu32();
+        if (stack.id != 0 and c.session.itemToOld(stack.id, stack.meta, stack.block) == null) continue;
+        try w.vu32(handle);
+        _ = try item.down(c.session, &stack, &w, .stack);
+    }
+    try c.send(&w);
+}

@@ -2,6 +2,8 @@
 const std = @import("std");
 const abi = @import("bifrost_plugin").abi;
 const translate = @import("../translate.zig");
+pub const tables = @import("tables.zig");
+pub const item = @import("item.zig");
 
 pub const protocol: u32 = 419;
 pub const minecraft_version = "1.16.100";
@@ -16,11 +18,60 @@ pub const Shared = struct {
 /// What one client's connection has said so far.
 pub const Session = struct {
     shared: *const Shared,
+    /// How the backend numbers block states
+    blocks: BlockSpace = .sequential,
 
     pub fn init(shared: *const Shared) Session {
         return .{ .shared = shared };
     }
+
+    /// The 1.16.100 runtime ID for one of the backend's, and whether it is a
+    /// stand-in for a block 1.16.100 cannot show.
+    pub fn blockToOld(self: *const Session, id: u32) u16 {
+        const stock = self.blocks.toStock(id) orelse return tables.blocks.old_air;
+        return tables.blocks.toOld(stock) orelse tables.blocks.old_air;
+    }
+
+    /// The backend's runtime ID for a 1.16.100 one.
+    pub fn blockToNative(self: *const Session, old: u32) ?u32 {
+        return self.blocks.fromStock(tables.blocks.toNative(old) orelse return null);
+    }
+
+    pub fn itemToOld(self: *const Session, id: i32, meta: u32, block: i32) ?tables.items.Old {
+        if (block > 0) return tables.items.blockToOld(self.blocks.toStock(@intCast(block)) orelse return null);
+        return tables.items.toOld(id, meta);
+    }
+
+    pub fn itemToNative(self: *const Session, id: i32, meta: u32) ?tables.items.Native {
+        var native = tables.items.toNative(id, meta) orelse return null;
+        if (native.block != 0) native.block = self.blocks.fromStock(native.block);
+        return native;
+    }
 };
+
+/// How a backend's block runtime IDs relate to the stock ones the tables use.
+pub const BlockSpace = union(enum) {
+    /// Stock states in their usual order
+    sequential,
+    /// Network hashes of the states
+    hashed,
+
+    pub fn toStock(self: BlockSpace, id: u32) ?u32 {
+        return switch (self) {
+            .sequential => if (id < tables.blocks.native_count) id else null,
+            .hashed => tables.blocks.byHash(id),
+        };
+    }
+
+    pub fn fromStock(self: BlockSpace, stock: u32) u32 {
+        return switch (self) {
+            .sequential => stock,
+            .hashed => tables.blocks.hash(stock),
+        };
+    }
+};
+
+
 
 pub const R = translate.Rules(Session);
 pub const rules = @import("rules.zig");
@@ -37,4 +88,7 @@ pub fn fromPlayer(session: *Session, stats: *translate.Stats, bytes: []const u8,
 
 test {
     _ = rules;
+    _ = tables;
+    _ = item;
+    _ = @import("../nbt.zig");
 }
