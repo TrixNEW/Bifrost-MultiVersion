@@ -308,17 +308,35 @@ pub fn text(_: *Ctx, p: Pipe) Error!void {
     _ = try p.str();
 }
 
+/// Game rules, without the ones 1.16.100 would not know.
 pub fn gameRules(p: Pipe) Error!void {
-    for (0..try p.vu32()) |_| {
-        _ = try p.str();
-        _ = try p.r.byte();
-        switch (try p.vu32()) {
-            1 => _ = try p.byte(),
-            2 => try p.w.vu32(try p.r.int(u32)),
-            3 => _ = try p.bytes(4),
+    const count = try p.r.count(3);
+    var scan = p.r.*;
+    var kept: u32 = 0;
+    for (0..count) |_| {
+        if (!unknownRule(try scan.str())) kept += 1;
+        try scan.skip(1);
+        switch (try scan.vu32()) {
+            1 => try scan.skip(1),
+            2, 3 => try scan.skip(4),
             else => return error.Malformed,
         }
     }
+    try p.w.vu32(kept);
+    for (0..count) |_| {
+        const name = try p.r.str();
+        try p.r.skip(1);
+        const kind = try p.r.vu32();
+        const value = try p.r.take(if (kind == 1) 1 else 4);
+        if (unknownRule(name)) continue;
+        try p.w.str(name);
+        try p.w.vu32(kind);
+        if (kind == 2) try p.w.vu32(std.mem.readInt(u32, value[0..4], .little)) else try p.w.raw(value);
+    }
+}
+
+fn unknownRule(name: []const u8) bool {
+    return std.mem.eql(u8, name, "locatorBar");
 }
 
 pub fn gameRulesChanged(_: *Ctx, p: Pipe) Error!void {

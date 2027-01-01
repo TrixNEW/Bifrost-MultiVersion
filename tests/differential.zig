@@ -89,7 +89,12 @@ fn run(comptime direction: mv.translate.Direction, comptime file: []const u8) !v
                 };
             },
         };
-        if (!ok and result == .handled and sink.packets.items.len == 1 and expected.len == 1) ok = meantToDiffer(direction, record.id, expected[0], sink.bytes(0));
+        if (!ok and result == .handled and sink.packets.items.len == 1 and expected.len == 1) {
+            ok = if (direction == .clientbound and record.id == 11)
+                startGameMatches(expected[0], sink.bytes(0))
+            else
+                meantToDiffer(direction, record.id, expected[0], sink.bytes(0));
+        }
         if (ok) {
             tally.pass += 1;
             continue;
@@ -132,6 +137,42 @@ fn meantToDiffer(direction: mv.translate.Direction, id: u32, want: []const u8, g
         .clientbound => id == 187 and at == 1 and got[at] == want[at] | 0x20,
         .serverbound => false,
     };
+}
+
+/// The game start differs from the reference in three places, on purpose, and
+/// must equal it everywhere else:
+/// - the spawn biome type is passed on as it is; the reference adds 3, which
+///   no 1.16.100 server did;
+/// - the movement mode is "with rewind" when the backend rewinds, so that the
+///   client accepts its corrections; the reference always says "without";
+/// - the block list is empty, as 1.16.100 takes entries there as additions to
+///   its own table; the reference sends its whole table.
+fn startGameMatches(want: []const u8, got: []const u8) bool {
+    var w: usize = 0;
+    var g: usize = 0;
+    var singles: u32 = 0;
+    while (g < got.len and w < want.len) {
+        if (want[w] == got[g]) {
+            w += 1;
+            g += 1;
+            continue;
+        }
+        if (singles < 2 and w + 10 <= want.len and g + 10 <= got.len) {
+            const biome = std.mem.readInt(u16, got[g..][0..2], .little) +% 3 == std.mem.readInt(u16, want[w..][0..2], .little);
+            const movement = got[g] == 2 and want[w] == 1 and got[g + 1] == want[w + 1];
+            if ((biome or movement) and std.mem.eql(u8, want[w + 2 ..][0..8], got[g + 2 ..][0..8])) {
+                singles += 1;
+                w += 2;
+                g += 2;
+                continue;
+            }
+        }
+        // The block list: one zero here, and everything after it as in the reference
+        if (got[g] != 0) return false;
+        const tail = got[g + 1 ..];
+        return tail.len > 1000 and std.mem.endsWith(u8, want, tail);
+    }
+    return false;
 }
 
 test "clientbound packets match go-multiversion" {

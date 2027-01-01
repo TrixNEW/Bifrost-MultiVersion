@@ -6,6 +6,7 @@ const R = root.R;
 const cb = @import("clientbound.zig");
 const sb = @import("serverbound.zig");
 const entity = @import("entity.zig");
+const join = @import("join.zig");
 
 pub const clientbound: R.Table = R.table(&.{
     R.same(1, "Login"),
@@ -250,6 +251,8 @@ pub const clientbound: R.Table = R.table(&.{
     R.edit(13, "AddActor", .semantic, entity.addActor),
     R.edit(15, "AddItemActor", .semantic, entity.addItemActor),
     R.edit(39, "SetActorData", .semantic, entity.setActorData),
+    R.custom(11, "StartGame", .stateful, join.startGame),
+    .{ 122, .{ .name = "BiomeDefinitionList", .class = .semantic, .action = .{ .custom = join.biomeDefinitionList }, .note = "replaced by 1.16.100's own biome list" } },
 });
 // TODO clientbound: 5:Disconnect 6:ResourcePacksInfo 7:ResourcePackStack 8:ResourcePackClientResponse 9:Text 11:StartGame 12:AddPlayer 13:AddActor 15:AddItemActor 19:MovePlayer 21:UpdateBlock 27:ActorEvent 28:MobEffect 29:UpdateAttributes 30:InventoryTransaction 31:MobEquipment 32:MobArmourEquipment 33:Interact 35:ActorPickRequest 36:PlayerAction 38:HurtArmour 39:SetActorData 40:SetActorMotion 41:SetActorLink 44:Animate 46:ContainerOpen 47:ContainerClose 49:InventoryContent 50:InventorySlot 56:BlockActorData 58:LevelChunk 61:ChangeDimension 63:PlayerList 65:Event 67:ClientBoundMapItemData 68:MapInfoRequest 69:RequestChunkRadius 72:GameRulesChanged 74:BossEvent 76:AvailableCommands 77:CommandRequest 78:CommandBlockUpdate 79:CommandOutput 85:Transfer 86:PlaySound 87:StopSound 88:SetTitle 90:StructureBlockUpdate 91:ShowStoreOffer 93:PlayerSkin 98:NPCRequest 99:PhotoTransfer 101:ModalFormResponse 108:SetScore 110:UpdateBlockSynced 111:MoveActorDelta 112:SetScoreboardIdentity 118:SpawnParticleEffect 121:NetworkChunkPublisherUpdate 122:BiomeDefinitionList 125:LecternUpdate 130:OnScreenTextureAnimation 131:MapCreateLockedCopy 132:StructureTemplateDataRequest 133:StructureTemplateDataResponse 135:ClientCacheBlobStatus 137:EducationSettings 138:Emote 141:AnvilDamage 143:NetworkSettings 144:PlayerAuthInput 145:CreativeContent 147:ItemStackRequest 148:ItemStackResponse 149:PlayerArmourDamage 151:UpdatePlayerGameType 153:PositionTrackingDBServerBroadcast 158:AnimateEntity 159:CameraShake 161:CorrectPlayerMovePrediction 162:ItemRegistry 172:UpdateSubChunkBlocks 187:UpdateAbilities
 

@@ -20,6 +20,8 @@ pub const Session = struct {
     shared: *const Shared,
     /// How the backend numbers block states
     blocks: BlockSpace = .sequential,
+    /// How many blocks of its own the backend registered
+    custom_blocks: u32 = 0,
     /// Whether the backend wants block breaking reported inside the input
     /// packet, as native clients do, rather than as actions of their own
     input_carries_breaking: bool = false,

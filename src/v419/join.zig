@@ -1,0 +1,106 @@
+//! The packets that set a world up for a client: the game start with its
+//! registries, and the biome list.
+const std = @import("std");
+const wire = @import("../wire.zig");
+const root = @import("root.zig");
+const tables = @import("tables.zig");
+const cb = @import("clientbound.zig");
+const Ctx = root.R.Ctx;
+const Pipe = wire.Pipe;
+const Reader = wire.Reader;
+const Error = wire.Error;
+
+/// 1.16.100's own biome definitions. The native list is in a later format
+/// and names biomes this client does not have.
+const biomes = @embedFile("data/biomes.nbt");
+
+pub fn biomeDefinitionList(c: *Ctx, _: *Reader) Error!void {
+    var w = try c.begin(122, biomes.len);
+    try w.raw(biomes);
+    try c.send(&w);
+}
+
+/// 1.16.100's movement modes: the server decides, and the server decides and
+/// can rewind the client to correct it.
+const movement_server = 1;
+const movement_server_with_rewind = 2;
+
+pub fn startGame(c: *Ctx, r: *Reader) Error!void {
+    var w = try c.begin(11, r.remaining() + tables.items.start_game_table.len + 64);
+    const p: Pipe = .{ .r = r, .w = &w };
+    _ = try p.vi64();
+    _ = try p.vu64();
+    _ = try p.vi32();
+    _ = try p.bytes(20);
+    // The seed grew to 64 bits; the client only uses it for what it draws itself
+    try w.vi32(@truncate(try r.int(i64)));
+    _ = try p.bytes(2);
+    _ = try p.str();
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.vi32();
+    try r.skip(1);
+    _ = try p.vi32();
+    try cb.blockPos(p);
+    _ = try p.byte();
+    _ = try r.vi32();
+    try r.skip(3);
+    _ = try p.vi32();
+    try w.vi32(@bitCast(try r.vu32()));
+    _ = try p.byte();
+    _ = try p.str();
+    _ = try p.bytes(11);
+    _ = try p.vi32();
+    _ = try p.vi32();
+    _ = try p.bytes(2);
+    try cb.gameRules(p);
+    const experiments = try p.int(u32);
+    if (experiments > r.remaining() / 2) return error.Malformed;
+    for (0..experiments) |_| {
+        _ = try p.str();
+        _ = try p.byte();
+    }
+    _ = try p.bytes(3);
+    try w.vi32(try r.byte());
+    _ = try p.bytes(11);
+    try r.skip(3);
+    // The client is told its own version, whatever the backend runs
+    _ = try r.str();
+    try w.str(root.minecraft_version);
+    _ = try p.bytes(9);
+    _ = try r.str();
+    _ = try r.str();
+    const forced = try r.boolean() and try r.boolean();
+    try w.boolean(forced);
+    if (forced) try w.boolean(true);
+    try r.skip(2);
+    _ = try r.vi32();
+    try r.skip(1);
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.str();
+    _ = try p.byte();
+    const rewind = try r.vi32();
+    c.session.input_carries_breaking = try r.boolean();
+    try w.vu32(if (rewind > 0) movement_server_with_rewind else movement_server);
+    _ = try p.bytes(8);
+    _ = try p.vi32();
+    // The client has its own block table, and would take entries here as
+    // additions to it. The backend's additions are blocks it cannot show.
+    var custom_blocks: u32 = 0;
+    for (0..try r.count(2)) |_| {
+        _ = try r.str();
+        try r.skipNbt();
+        custom_blocks += 1;
+    }
+    try w.vu32(0);
+    try w.raw(tables.items.start_game_table);
+    _ = try p.str();
+    _ = try p.byte();
+    _ = try r.str();
+    try r.skipNbt();
+    try r.skip(8 + 16 + 1);
+    c.session.blocks = if (try r.boolean()) .hashed else .sequential;
+    c.session.custom_blocks = custom_blocks;
+    try c.send(&w);
+}
