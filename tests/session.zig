@@ -212,6 +212,18 @@ test "a split score update keeps wire order and aborts if only part fits" {
     try testing.expectEqual(mv.translate.Result.fail, v419.fromBackend(&play.session, &play.stats, score, &abi_sink));
 }
 
+test "legacy transactions request resync from the native inventory container" {
+    var play: Play = try .init();
+    defer play.sink.deinit();
+    var w = try play.start(30);
+    try w.vi32(-2);
+    try w.vu32(1);
+    try w.byte(28); // The 1.16.100 inventory containing the dropped hotbar item.
+    try w.str(&.{3});
+    try w.raw(&.{ 0, 0, 0 }); // Normal transaction without item actions.
+    try testing.expectEqualSlices(u8, &.{ 30, 3, 1, 1, 29, 1, 3, 0, 0 }, try play.client(&w));
+}
+
 test "stack responses discard containers that 1.16.100 cannot identify" {
     var play: Play = try .init();
     defer play.sink.deinit();

@@ -56,7 +56,7 @@ pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
             const container = try p.r.byte();
             const slots = try p.r.str();
             if (listed) {
-                try p.w.byte(container);
+                try p.w.byte(try nativeContainer(container));
                 try p.w.str(slots);
             }
         }
@@ -141,10 +141,13 @@ pub fn inventoryTransaction(c: *Ctx, p: Pipe) Error!void {
 const added_container = 21;
 const first_new_container = 61; // Smithing template in the native protocol
 
+fn nativeContainer(legacy: u8) Error!u8 {
+    if (legacy == std.math.maxInt(u8)) return error.Malformed;
+    return if (legacy >= added_container) legacy + 1 else legacy;
+}
+
 fn slot(p: Pipe) Error!void {
-    const container = try p.r.byte();
-    if (container == std.math.maxInt(u8)) return error.Malformed;
-    try p.w.byte(if (container >= added_container) container + 1 else container);
+    try p.w.byte(try nativeContainer(try p.r.byte()));
     try p.w.boolean(false);
     _ = try p.byte();
     try p.w.int(i32, try p.r.vi32());
