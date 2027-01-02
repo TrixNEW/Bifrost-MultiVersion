@@ -856,10 +856,13 @@ pub const flying_flag = 0x200;
 
 pub fn updateAbilities(c: *Ctx, p: Pipe) Error!void {
     const abilities = try Abilities.read(p.r);
-    if (std.mem.readInt(i64, abilities.player[0..8], .little) == c.session.own_id) c.session.flying = abilities.flags & flying_flag != 0;
     // Automatic jumping is the player's own setting, which this flag must not
     // switch off
     try abilities.write(p.w, 0x20);
+    if (std.mem.readInt(i64, abilities.player[0..8], .little) == c.session.own_id) {
+        c.session.flying = abilities.flags & flying_flag != 0;
+        c.session.pending.flags &= ~root.Pending.flight_flags;
+    }
 }
 
 /// A map's picture and markers. 1.16.100 says up front, in one set of flags,

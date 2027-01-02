@@ -91,6 +91,37 @@ test "starting to fly reaches the server once, in the input packet" {
     try testing.expectEqual(@as(u64, 0), try play.input(0));
 }
 
+test "the server can supersede a queued flight transition" {
+    var play: Play = try .init();
+    defer play.sink.deinit();
+    play.session.own_id = 5;
+    const abi_sink = play.sink.abiSink();
+    // UpdateAbilities for another player, then for us. Both allow flight but set flying off.
+    var buffer: [40]u8 = undefined;
+    var abilities: wire.Writer = .init(&buffer);
+    try abilities.vu32(187);
+    const player_id = abilities.pos;
+    try abilities.int(i64, 7);
+    try abilities.raw(&.{ 0, 0, 1 }); // Permission levels and layer count.
+    try abilities.int(u16, 1); // Base layer.
+    try abilities.int(u32, 0x600); // The layer sets whether the player can fly and is flying.
+    try abilities.int(u32, 0x400); // The player can fly.
+    try abilities.raw(&@as([12]u8, @splat(0)));
+
+    try play.settings(0x260);
+    try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&play.session, &play.stats, abilities.written(), &abi_sink));
+    try testing.expectEqual(@as(u64, 1 << 42), try play.input(0));
+
+    try play.settings(0x60);
+    try play.settings(0x260);
+    _ = try play.action(9);
+    buffer[player_id] = 5;
+    try testing.expectEqual(mv.translate.Result.handled, v419.fromBackend(&play.session, &play.stats, abilities.written(), &abi_sink));
+    try testing.expectEqual(@as(u64, 1 << 25), try play.input(0));
+    try play.settings(0x260);
+    try testing.expectEqual(@as(u64, 1 << 42), try play.input(0));
+}
+
 test "what the client does between two inputs rides in the second" {
     var play: Play = try .init();
     defer play.sink.deinit();

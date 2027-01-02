@@ -144,10 +144,9 @@ pub fn adventureSettings(c: *Ctx, p: Pipe) Error!void {
     c.skip = true;
     if (flying == c.session.flying) return;
     c.session.flying = flying;
-    const start = 1 << 42;
-    const stop = 1 << 43;
+    const Pending = root.Pending;
     const pending = &c.session.pending.flags;
-    pending.* = pending.* & ~@as(u64, start | stop) | @as(u64, if (flying) start else stop);
+    pending.* = pending.* & ~Pending.flight_flags | if (flying) Pending.start_flying else Pending.stop_flying;
 }
 
 /// Whether an action is a step of breaking a block.

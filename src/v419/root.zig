@@ -86,6 +86,10 @@ pub const Pending = struct {
 
     /// More than a client produces between two inputs, which come every tick
     pub const max_breaking = 16;
+
+    pub const start_flying: u64 = 1 << 42;
+    pub const stop_flying: u64 = 1 << 43;
+    pub const flight_flags = start_flying | stop_flying;
     pub const Breaking = struct { action: i32, x: i32, y: i32, z: i32, face: i32 };
 
     /// Keeps a step of breaking a block. A client cannot take this many in one
