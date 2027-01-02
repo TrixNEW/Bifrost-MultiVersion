@@ -56,6 +56,9 @@ It cannot work at all with a server that sends chunks section by section on requ
 cache. A server whose item list differs from the stock one gets players who see no items. An ordinal block registry
 with unknown custom block traits is rejected because those traits affect every following block ID.
 
+Bulk block updates become individual block packets for 1.16.100. Bifrost revision `1462d7a` allows up to 2,048
+translated packets per input batch. Exceeding that limit during a split update disconnects the affected player.
+
 ## Development
 
 ```sh
